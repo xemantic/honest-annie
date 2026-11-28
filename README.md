@@ -206,7 +206,7 @@ the others waiting in the queue.
 `ANNIE_COMPUTER_TYPES` lists, separated by commas, the types of computers a cogitation may start for the ones it invokes,
 `default` when not set, told to the model in the constitution, the root cogitation running on a computer of the first one.
 `ANNIE_SKILLS` lists, separated by commas, the skills the root cogitation can use, e.g. `metacognition,python`, every skill when not set:
-`harness`, `http`, `metacognition` and `python`, documented in [skills](honest-annie-api/src/commonMain/skills), and in [harness.md](honest-annie-harness/src/main/skills/harness.md) for the source of the harness.
+`harness`, `http`, `metacognition` and `python`, documented in [skills](honest-annie-api/src/skills), and in [harness.md](honest-annie-harness/src/main/skills/harness.md) for the source of the harness.
 The constitution lists them, and a script uses them by `agency.use`, e.g. `agency.use("metacognition", "python")`, perceiving their documents,
 what it provides, e.g. `http`, being declared for the next intents of the cogitation.
 A cogitation invokes others with all of its skills, or some of them, by the `skills` of `agency.invoke`,

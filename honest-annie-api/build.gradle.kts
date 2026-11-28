@@ -1,7 +1,7 @@
 // The API pasted into the constitutions, see generateConstitution of the harness:
 // the agency of the scripts of intents, see Agency.kt, their Python, see Python.kt, the building of their texts, see Text.kt,
 // their metacognition and the cogitation, see Metacognition.kt, and the navigation of JSON, see Json.kt,
-// and the documents of the core skills pasting them, see skills,
+// and the templates pasting them, of the constitutions, see src/constitutions, and of the documents of the core skills, see src/skills,
 // what the harness and the executor share beyond it, and the implementations, being in honest-annie-protocol,
 // multiplatform, so that a harness, or a cognizer, of another platform than the JVM can use it,
 // and serializable, as the protocol between the harness and the executor carries the cogitation.
