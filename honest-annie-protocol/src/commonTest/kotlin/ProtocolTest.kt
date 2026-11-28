@@ -27,7 +27,7 @@ import kotlin.time.Instant
 class ProtocolTest {
 
     private val cogitation = Cogitation(
-        constitution = "Be honest",
+        constitution = Constitution("Be honest", "test-model"),
         enunciations = listOf(Enunciation(
             actant = Actant.INVOKER,
             initiated = Instant.parse("2026-11-24T12:00:00Z"),
@@ -79,7 +79,7 @@ class ProtocolTest {
                 result = listOf(two),
                 output = listOf(image, Phenomenon.Impediment("stuck")),
                 invoked = listOf(
-                    Invocation(id = "invocation-1", prompt = "Count", constitution = "Be brief"),
+                    Invocation(id = "invocation-1", prompt = "Count", constitution = Constitution("Be brief", "test-model")),
                     Invocation(id = "invocation-2", prompt = "Train", computer = Computer(id = "computer-1", type = "gpu"), repl = "training")
                 ),
                 contents = mapOf(two.ref to twoContent, image.ref to imageContent)

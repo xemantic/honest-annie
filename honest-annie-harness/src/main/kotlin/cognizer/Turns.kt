@@ -31,8 +31,8 @@ import com.xemantic.ai.file.magic.detectMediaType
 import kotlin.io.encoding.Base64
 import kotlin.time.Instant
 
-/** The constitution as the system prompt, `null` when it is blank, since some APIs reject an empty one. */
-val Cogitation.systemPrompt: String? get() = constitution.ifBlank { null }
+/** The constitution told as the system prompt, `null` when it is blank, since some APIs reject an empty one. */
+val Cogitation.systemPrompt: String? get() = constitution.text.ifBlank { null }
 
 /** A turn of the conversation with a model, the assistant [P]arts being specific to the API. */
 sealed interface Turn<out P> {
@@ -294,4 +294,5 @@ private fun Phenomenon.toText(contents: Contents, cut: Boolean, enunciationIndex
     }
     is Impediment -> "<annie:impediment/>\n$reason"
     is Monologue -> contents.readText(this)
+    is Skill -> "<annie:skill name=\"${name.xmlEscaped()}\"/>\n${contents.readText(this)}"
 }

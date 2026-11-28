@@ -40,8 +40,10 @@ interface ScriptExecutor : AutoCloseable {
         script: String,
         metacognition: Metacognition,
         usedSkills: Set<String> = emptySet(),
-        skills: List<String> = usedSkills.toList()
-    ): ExecutedIntent = execute(Phenomenon.Intent(script = script), metacognition, usedSkills, skills)
+        skills: List<String> = usedSkills.toList(),
+        constitution: Constitution? = null,
+        repl: String? = null
+    ): ExecutedIntent = execute(Phenomenon.Intent(script = script), metacognition, usedSkills, skills, constitution, repl)
 
     /**
      * Executes the [intent] expressed in the [Metacognition.cogitation] of the [metacognition]:
@@ -51,6 +53,7 @@ interface ScriptExecutor : AutoCloseable {
      * A Kotlin script is executed given the agency of the executor, provided as `agency`,
      * what the script invokes, see [ExecutedIntent.invoked], what it enunciates, see [ExecutedIntent.output],
      * and the skills it uses, see [ExecutedIntent.skills], some of the [skills] its cogitation can use, being part of neither its result,
+     * the [constitution] and the [repl] of its cogitation provided as `agency.constitution` and `agency.repl`, failing when `null`,
      * and given what the [usedSkills] of its cogitation provide, e.g. the [metacognition] of the current step of the harness as `metacognition`,
      * declared to the session once a cogitation used them, and refused to the scripts of a cogitation which did not, e.g. sharing the session.
      * A Python script is executed by the Python of the `python` skill, refused when not used,
@@ -74,14 +77,16 @@ interface ScriptExecutor : AutoCloseable {
         intent: Phenomenon.Intent,
         metacognition: Metacognition,
         usedSkills: Set<String> = emptySet(),
-        skills: List<String> = usedSkills.toList()
+        skills: List<String> = usedSkills.toList(),
+        constitution: Constitution? = null,
+        repl: String? = null
     ): ExecutedIntent {
         val edited: Pair<Phenomenon.Text, ByteArray>? = if (intent.edits.isEmpty()) null else try {
             textOf(applyEdits(intent.edits), "text/plain")
         } catch (e: Exception) {
             return ExecutedIntent(listOf(Phenomenon.Impediment("${e.message}\nNo file was changed, and the script was not executed.")))
         }
-        val executed = if (intent.script.isBlank()) ExecutedIntent(emptyList()) else executeScript(intent, metacognition, usedSkills, skills)
+        val executed = if (intent.script.isBlank()) ExecutedIntent(emptyList()) else executeScript(intent, metacognition, usedSkills, skills, constitution, repl)
         return executed.copy(
             result = listOfNotNull(edited?.first) + executed.result,
             contents = listOfNotNull(edited).associate { (text, content) -> text.ref to content } + executed.contents
@@ -96,7 +101,9 @@ interface ScriptExecutor : AutoCloseable {
         intent: Phenomenon.Intent,
         metacognition: Metacognition,
         usedSkills: Set<String>,
-        skills: List<String>
+        skills: List<String>,
+        constitution: Constitution?,
+        repl: String?
     ): ExecutedIntent
 
     /** Releases the session of the intents, closing it again having no effect. */
@@ -124,10 +131,11 @@ data class ExecutedIntent(
  * whose intent tells it, but what the host needs to unfold the invoked one,
  * the first enunciation of which is the [prompt], of this [id], which its outcome responds to, see [Enunciation.respondsTo].
  *
- * @property constitution of the invoked cogitation, `null` when it is the one of its invoker.
- * @property computer the new computer started for the invoked cogitation, `null` when it runs on the computer of its [repl].
+ * @property constitution of the invoked cogitation, `null` when it is the one of its invoker,
+ * kept by the host when it is not yet, see [Metacognition.constitutions].
+ * @property computer the new computer started for the invoked cogitation, `null` when it runs on the computer of its invoker.
  * @property repl the name of the REPL the invoked cogitation runs in, `null` when it is the one of its invoker,
- * the first one of the [computer] when a new one is started.
+ * of its computer, `default` when a new one is started, unless another one is named.
  * @property independent whether the invoked cogitation perceives no invoker, see [Agency.invoke].
  * @property skills the names of the skills the invoked cogitation can use, `null` when they are the ones of its invoker.
  * @property use the names of the skills the invoked cogitation uses from the start, among the ones it can use.
@@ -136,7 +144,7 @@ data class ExecutedIntent(
 data class Invocation(
     val id: String,
     val prompt: String,
-    val constitution: String? = null,
+    val constitution: Constitution? = null,
     val computer: Computer? = null,
     val repl: String? = null,
     val independent: Boolean = false,

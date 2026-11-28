@@ -29,6 +29,7 @@ import com.anthropic.models.messages.Message
 import com.fasterxml.jackson.databind.JsonNode
 import com.xemantic.annie.Actant
 import com.xemantic.annie.Cogitation
+import com.xemantic.annie.Constitution
 import com.xemantic.annie.Enunciation
 import com.xemantic.annie.Inference
 import com.xemantic.annie.Edit
@@ -58,7 +59,7 @@ class ClaudeInferenceTest {
     private fun json(text: String): JsonNode = jsonMapper().readTree(text)
 
     private fun cogitation(vararg enunciations: Enunciation) = Cogitation(
-        constitution = "constitution",
+        constitution = Constitution("constitution", "test-model"),
         enunciations = listOf(Enunciation(
             actant = Actant(type = Actant.Type.HUMAN, name = "user"),
             initiated = initiated,
@@ -184,7 +185,7 @@ class ClaudeInferenceTest {
         val inference = ClaudeInference(contents = testContents, client = client, model = "claude-opus-5-5")
 
         // when
-        val body = inference.body(cogitation().copy(constitution = ""))
+        val body = inference.body(cogitation().copy(constitution = Constitution("", "test-model")))
 
         // then
         assert(body["system"] == null)

@@ -19,6 +19,8 @@
 package com.xemantic.annie.harness.host
 
 import com.xemantic.annie.Cogitation
+import com.xemantic.annie.Constitution
+import com.xemantic.annie.id
 import com.xemantic.annie.Contents
 import com.xemantic.annie.Edit
 import com.xemantic.annie.Enunciation
@@ -46,7 +48,7 @@ import kotlinx.coroutines.withContext
  * its enunciation number, its position within the enunciation, actant type and kind,
  * e.g. `001-1-human-text.md`, `002-1-self-monologue.md`, `002-2-self-intent.kts`, the script of an intent, `.py` or `.sh` of a Python or bash one,
  * followed by `002-2-self-edits.json`, the edits of files it carries, if any,
- * so that the files are listed in the order of their enunciation, while `cogitation.md` indexes the enunciations, and `constitution.md` holds the constitution,
+ * so that the files are listed in the order of their enunciation, while `cogitation.md` indexes the enunciations, and `constitution.md` holds the text of the constitution, the index naming it, see [Constitution],
  * which embeds the source of the harness unfolding the cogitation.
  *
  * Inferences discarded by the harness, not enunciated in the cogitation, are recorded too, for inspection,
@@ -142,7 +144,7 @@ class CogitationRecorder(
             |      "initiated": "${enunciation.initiated}",
             |      "finalized": "${enunciation.finalized}",
             |      "model": ${inference.model.json()},
-            |      "provider": ${inference.provider.json()},
+            |      "provider": ${inference.provider.json()},${inference.constitution?.let { "\n            |      \"constitution\": ${it.json()}," } ?: ""}
             |      "tokens": ${inference.tokens.json()},
             |      "total": ${inference.total},${inference.cost?.let { "\n            |      \"cost\": \"$it\"," } ?: ""}
             |      "stop": ${inference.stop?.let { "{\"kind\": \"${it.kind.name.lowercase()}\", \"reason\": ${it.reason.json()}${it.category?.let { category -> ", \"category\": ${category.json()}" } ?: ""}}" } ?: "null"}
@@ -185,9 +187,13 @@ class CogitationRecorder(
                 null
             }
         }
-        dir.resolve("constitution.md").writeText(cogitation.constitution)
+        dir.resolve("constitution.md").writeText(cogitation.constitution.text)
         index.append("# Cogitation started at ${started ?: "-"}\n\n")
-        index.append("[constitution](constitution.md)\n\n")
+        val constitution = cogitation.constitution
+        index.append("[constitution](constitution.md) `${constitution.id}` meant for ${constitution.model}")
+        constitution.alters?.let { index.append(", altering `$it`") }
+        constitution.reason?.let { index.append(": $it") }
+        index.append("\n\n")
         index.append("| # | actant | initiated | duration | phenomena | inference |\n")
         index.append("|---|--------|-----------|----------|-----------|-----------|\n")
         return dir
@@ -221,7 +227,7 @@ class CogitationRecorder(
         index.append(
             "| $label | ${actant.type.name.lowercase()} `${actant.name}`$responding " +
                     "| ${enunciation.initiated} | ${enunciation.duration} | ${files.joinToString(" ")} " +
-                    "| ${enunciation.inference?.let { "`${it.model}` by ${it.provider}: ${it.tokensDescription()}${it.stopDescription()}" } ?: ""} |\n"
+                    "| ${enunciation.inference?.let { "`${it.model}` by ${it.provider}${it.constitution?.let { constitution -> " under `${constitution.take(12)}`" } ?: ""}: ${it.tokensDescription()}${it.stopDescription()}" } ?: ""} |\n"
         )
     }
 
@@ -319,6 +325,7 @@ internal val Phenomenon.kind: String get() = when (this) {
     is Intent -> "intent"
     is Impediment -> "impediment"
     is Monologue -> "monologue"
+    is Skill -> "skill"
 }
 
 /** The kind of this phenomenon, and the extension of the file of its content. */
@@ -326,7 +333,7 @@ private fun Phenomenon.toFile(): Pair<String, String> = when (this) {
     is Text -> kind to (contentType.extension ?: "txt")
     is Data -> kind to (contentType.extension ?: "bin")
     is Intent -> kind to language.scriptExtension
-    is Impediment, is Monologue -> kind to "md"
+    is Impediment, is Monologue, is Skill -> kind to "md"
 }
 
 /** The extension of a file of a script of this language. */

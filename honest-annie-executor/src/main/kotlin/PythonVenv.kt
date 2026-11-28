@@ -109,7 +109,7 @@ fun preparePythonVenv(directory: Path, basePython: String, jepVersion: String): 
 
 /** Executes the [command] within the [timeout] in minutes, or `null` when it cannot be started. */
 private fun runOrNull(command: List<String>, timeout: Int) = try {
-    executeProcess(command, timeout = timeout.minutes, maxOutputLength = 100_000)
+    executeProcess(command, timeout = timeout.minutes, maxOutputSize = 100_000)
 } catch (_: java.io.IOException) {
     null
 }

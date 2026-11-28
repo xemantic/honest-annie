@@ -65,6 +65,11 @@ Therefore, it can amplify evaluation score of language models.
    Each cogitation is recorded with the `constitution.md` it is unfolded under, which embeds the source of the harness,
    so every modification can be observed beside the cogitation it unfolded,
    not inferred afterwards.
+   A constitution altered for an invoked cogitation, by `agency.constitution.altered(text, reason)`,
+   is kept with the one it alters, and the reason,
+   while each inference records the constitution it was inferred under, see `Inference.constitution`,
+   so that the model which altered a constitution is the one of the inference of the intent invoking under it,
+   and the history of every constitution can be read, also by `metacognition.constitutions(model)`.
 3. **Oversight of whole-program actions** (planned).
    Each action is a complete script available before execution,
    which makes pre-execution review by a monitor model possible.
@@ -203,6 +208,12 @@ so that the cognizer secures its result in time:
 it is not told before, since a model told a large allowance at every step spends more of it.
 When `ANNIE_PARALLELISM` is set, at most that many of them step at a time, e.g. `1` for one inference at a time,
 the others waiting in the queue.
+Every constitution a cogitation unfolds under is kept in `ANNIE_CONSTITUTIONS_DIR` (`constitutions` of `ANNIE_COGITATIONS_DIR` by default),
+as `<id>.json`, its id being the SHA-256 of its text, the model it is meant for, the id of the one it alters, and the reason,
+so that the constitutions altered in one run can be invoked again in the next one, when they share the directory.
+The text kept is the whole text told to the model, the API and the skills listed included:
+a run whose constitution tells another text than the former run, e.g. as the API changed, keeps a new version altering the former one,
+and so does a cogitation invoked with other skills than its invoker, listing them.
 `ANNIE_COMPUTER_TYPES` lists, separated by commas, the types of computers a cogitation may start for the ones it invokes,
 `default` when not set, told to the model in the constitution, the root cogitation running on a computer of the first one.
 `ANNIE_SKILLS` lists, separated by commas, the skills the root cogitation can use, e.g. `metacognition,python`, every skill when not set:

@@ -24,6 +24,7 @@ import com.xemantic.annie.harness.testContents
 import com.xemantic.annie.harness.text
 import com.xemantic.annie.Actant
 import com.xemantic.annie.Cogitation
+import com.xemantic.annie.Constitution
 import com.xemantic.annie.Enunciation
 import com.xemantic.annie.Phenomenon
 import com.xemantic.annie.computer.local.LocalComputerProvider
@@ -70,7 +71,7 @@ class LocalComputersTest {
 
         // when
         val output = HarnessHost(cognizer, computers = computers, contents = testContents).cognize(Cogitation(
-            constitution = "",
+            constitution = Constitution("", "test-model"),
             enunciations = listOf(Enunciation(
                 actant = Actant(type = Actant.Type.HUMAN, name = "user"),
                 phenomena = listOf(text("test"))

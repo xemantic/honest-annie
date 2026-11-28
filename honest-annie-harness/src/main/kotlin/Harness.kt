@@ -26,8 +26,10 @@ import com.xemantic.annie.Inference
 import com.xemantic.annie.Metacognition
 import com.xemantic.annie.Phenomenon
 import com.xemantic.annie.ScriptExecutor
+import com.xemantic.annie.id
 import com.xemantic.annie.keepAll
 import com.xemantic.annie.ref
+import com.xemantic.annie.skill
 import com.xemantic.annie.text
 // The harness: unfolds the cogitation by a single inference of the cognizer, executing the intent it expresses.
 // The host calls it again for the next inference, unless the cogitation rests, or awaits the cogitations it invoked.
@@ -39,7 +41,7 @@ import com.xemantic.annie.text
 // and the value of its last expression is its result. `agency` is provided: the Agency within the
 // cogitation, invoking new cogitations, enunciating its output, using skills, acting on the computer and resolving the Kotlin API.
 // What a skill provides, e.g. `http`, is provided too, once the cogitation used the skill, see `Cogitation.usedSkills`,
-// a skill it can use, see `Cogitation.skills`, the result of the intent using it ending with the document of the skill.
+// a skill it can use, see `Cogitation.skills`, the result of the intent using it ending with the document of the skill, see `Phenomenon.Skill`.
 // An intent of the `language` python is executed by the Python of the `python` skill, once used, and one of bash as a process,
 // neither of them through `agency`, their result being what they printed, and the value of the last line of Python,
 // or the exit code of bash. The `timeout` of an intent cancels its script.
@@ -147,7 +149,9 @@ internal suspend fun unfold(
             intent,
             object : Metacognition by metacognition { override suspend fun cogitation() = inferred },
             cogitation.usedSkills.toSet(),
-            cogitation.skills
+            cogitation.skills,
+            cogitation.constitution,
+            cogitation.repl
         )
         val executed = Clock.System.now()
         contents.keepAll(created)
@@ -165,7 +169,7 @@ internal suspend fun unfold(
                     "No skill $name can be used by this cogitation, only: ${cogitation.skills.joinToString().ifEmpty { "none" }}"
                 )
                 name in cogitation.usedSkills -> contents.text("The skill $name is already used.", "text/plain")
-                else -> contents.text(skill.document).also { used += name }
+                else -> contents.skill(name, skill.document).also { used += name }
             }
         }
         val result = kept(executedResult) + documents
@@ -192,7 +196,7 @@ internal suspend fun unfold(
     }
 }
 
-/** The [cogitation] followed by the enunciation of self expressing what the [cognizer] inferred from it. */
+/** The [cogitation] followed by the enunciation of self expressing what the [cognizer] inferred from it, under its constitution. */
 private suspend fun infer(cognizer: Cognizer, cogitation: Cogitation): Cogitation {
     val initiated = Clock.System.now()
     val cognized = cognizer.cognize(cogitation)
@@ -201,7 +205,7 @@ private suspend fun infer(cognizer: Cognizer, cogitation: Cogitation): Cogitatio
         initiated = initiated,
         finalized = Clock.System.now(),
         phenomena = cognized.phenomena,
-        inference = cognized.inference
+        inference = cognized.inference?.copy(constitution = cogitation.constitution.id)
     )
 }
 

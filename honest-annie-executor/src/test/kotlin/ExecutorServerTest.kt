@@ -39,14 +39,14 @@ class ExecutorServerTest {
     private val prompt = contents.text("Count the lines\nof this prompt")
 
     private val cogitation = Cogitation(
-        constitution = "Be honest",
+        constitution = Constitution("Be honest", "test-model"),
         enunciations = listOf(Enunciation(actant = Actant.INVOKER, phenomena = listOf(prompt))),
         depth = 2
     )
 
     private val ancestorCogitations = listOf(
-        Cogitation(constitution = "Be wise", enunciations = emptyList(), depth = 0),
-        Cogitation(constitution = "Be curious", enunciations = emptyList(), depth = 1)
+        Cogitation(constitution = Constitution("Be wise", "test-model"), enunciations = emptyList(), depth = 0),
+        Cogitation(constitution = Constitution("Be curious", "test-model"), enunciations = emptyList(), depth = 1)
     )
 
     /**
@@ -78,6 +78,8 @@ class ExecutorServerTest {
     ) {
         /** The recalls answered, in their order. */
         val recalls = mutableListOf<ExecutorResponse.Recall>()
+        /** The recalls of constitutions answered, in their order, by the constitutions of the cogitations. */
+        val constitutionRecalls = mutableListOf<ExecutorResponse.RecallConstitutions>()
         /** The loads answered, in their order. */
         val loads = mutableListOf<ExecutorResponse.Load>()
         suspend fun send(request: ExecutorRequest) = requests.send(request.encodeMessage())
@@ -89,6 +91,11 @@ class ExecutorServerTest {
                     is ExecutorResponse.Recall -> {
                         recalls += response
                         send(ExecutorRequest.Recalled(response.recall, if (response.ancestors) ancestorCogitations else listOf(cogitation)))
+                    }
+                    is ExecutorResponse.RecallConstitutions -> {
+                        constitutionRecalls += response
+                        val constitutions = (ancestorCogitations + cogitation).map { it.constitution }
+                        send(ExecutorRequest.RecalledConstitutions(response.recall, constitutions.filter { response.model == null || it.model == response.model }))
                     }
                     is ExecutorResponse.Load -> {
                         loads += response
@@ -120,7 +127,9 @@ class ExecutorServerTest {
         session = session,
         intent = Phenomenon.Intent(edits = edits, script = script),
         skills = skills,
-        usedSkills = usedSkills
+        usedSkills = usedSkills,
+        constitution = cogitation.constitution,
+        repl = cogitation.repl
     )
 
     @Test
@@ -140,15 +149,15 @@ class ExecutorServerTest {
             agency.enunciate("first")
             agency.enunciate(byteArrayOf(4, 2), "image/png")
             agency.impede("stuck")
-            agency.invoke("Count", "Be brief")
-            "${metacognition.cogitation().depth} ${metacognition.cogitation().constitution}"
+            agency.invoke("Count", agency.constitution.altered("Be brief", "Briefer counting"))
+            "${metacognition.cogitation().depth} ${metacognition.cogitation().constitution.text}"
         """.trimIndent()))
         val response = receive() as ExecutorResponse.Executed
 
         // then
         assert(response.id == "request-1")
         val invocation = response.invoked.single()
-        assert(invocation.prompt == "Count" && invocation.constitution == "Be brief")
+        assert(invocation.prompt == "Count" && invocation.constitution?.id == cogitation.constitution.altered("Be brief", "Briefer counting").id)
         assert(response.result == listOf(text("2 Be honest", "text/plain")))
         assert(response.output == listOf(
             text("first"),
@@ -158,13 +167,35 @@ class ExecutorServerTest {
     }
 
     @Test
+    fun `should provide the constitution told along the request without recalling the cogitation`() = serving {
+        // when
+        send(execute("request-1", "agency.constitution.text"))
+        val response = receive()
+
+        // then
+        assert(response == executed("request-1", "Be honest"))
+        assert(recalls.isEmpty())
+    }
+
+    @Test
+    fun `should recall the constitutions of a model from the harness`() = serving {
+        // when
+        send(execute("request-1", "metacognition.constitutions(\"test-model\").map { it.text }"))
+        val response = receive()
+
+        // then
+        assert(response == executed("request-1", "[Be wise, Be curious, Be honest]"))
+        assert(constitutionRecalls.map { it.model } == listOf("test-model"))
+    }
+
+    @Test
     fun `should recall the cogitations only when the intent asks for them`() = serving {
         // when
         send(execute("request-1", "6 * 7"))
         val unasked = receive()
         val unaskedRecalls = recalls.toList()
         send(execute("request-2", $$"""
-            "${metacognition.cogitation().depth} ${metacognition.cogitation().constitution} ${metacognition.ancestorCogitations().map { it.depth }} ${metacognition.ancestorCogitations().map { it.constitution }}"
+            "${metacognition.cogitation().depth} ${metacognition.cogitation().constitution.text} ${metacognition.ancestorCogitations().map { it.depth }} ${metacognition.ancestorCogitations().map { it.constitution.text }}"
         """.trimIndent()))
         val asked = receive()
 

@@ -20,6 +20,8 @@ package com.xemantic.annie.computer.local
 
 import com.xemantic.annie.Actant
 import com.xemantic.annie.Cogitation
+import com.xemantic.annie.Constitution
+import com.xemantic.annie.id
 import com.xemantic.annie.Edit
 import com.xemantic.annie.Enunciation
 import com.xemantic.annie.InMemoryContents
@@ -33,6 +35,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.future.await
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlin.io.path.createTempDirectory
@@ -59,7 +62,7 @@ class ExecutorProcessTest {
     private val image = contents.data(byteArrayOf(4, 2, 0), "image/png")
 
     private val cogitation = Cogitation(
-        constitution = "Be honest",
+        constitution = Constitution("Be honest", "test-model"),
         enunciations = listOf(Enunciation(actant = Actant.INVOKER, phenomena = listOf(image))),
         depth = 1,
         skills = listOf("http", "metacognition", "python"),
@@ -88,12 +91,32 @@ class ExecutorProcessTest {
     }
 
     @Test
+    fun `should destroy the processes the intents left running once closed`() = test {
+        // given
+        val computer = ExecutorProcess()
+        val executed = computer.repl().execute("ProcessBuilder(\"sleep\", \"600\").start().pid()")
+        val pid = executed.contents.getValue((executed.result.single() as Phenomenon.Text).ref).decodeToString().toLong()
+        val process = ProcessHandle.of(pid).orElseThrow()
+
+        // when
+        computer.close()
+
+        // then
+        // awaited, rather than timed, as it exits as soon as it is destroyed, while it sleeps for 10 minutes otherwise
+        process.onExit().await()
+        assert(!process.isAlive)
+    }
+
+    @Test
     fun `should recall the cogitations from the harness only when the intent asks for them`() = test {
         // given
         val recalled = mutableListOf<String>()
         val recording = object : IntentContext {
             override val skills = listOf("metacognition")
             override val usedSkills = setOf("metacognition")
+            override val constitution = cogitation.constitution
+            override val repl = cogitation.repl
+            override suspend fun constitutions(model: String?) = listOf(cogitation.constitution).also { recalled += "constitutions" }
             override suspend fun cogitation() = cogitation.also { recalled += "cogitation" }
             override suspend fun ancestorCogitations() = listOf(cogitation.copy(depth = 0)).also { recalled += "ancestors" }
             override suspend fun content(ref: String) = contents.content(ref).also { recalled += "content" }
@@ -158,12 +181,12 @@ class ExecutorProcessTest {
             agency.enunciate("first")
             agency.enunciate(byteArrayOf(4, 2), "image/png")
             agency.impede("stuck")
-            agency.invoke("Count", "Be brief")
+            agency.invoke("Count", agency.constitution.altered("Be brief", "Briefer counting"))
             """.trimIndent())
 
         // then
         val invocation = executed.invoked.single()
-        assert(invocation.prompt == "Count" && invocation.constitution == "Be brief")
+        assert(invocation.prompt == "Count" && invocation.constitution?.id == cogitation.constitution.altered("Be brief", "Briefer counting").id)
         assert(executed.result.isEmpty())
         assert(executed.output == listOf(
             text("first"),

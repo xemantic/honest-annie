@@ -69,18 +69,6 @@ class SkillsTest {
     }
 
     @Test
-    fun `should list the skills used from the start followed by their documents titled under the skills`() {
-        // given
-        val skills = listOf(Skill("http", "Requests.", "# The http skill\n\nIt requests."), Skill("python", "Python.", "# The python skill\n\nIt runs."))
-
-        // when
-        val listed = skills.listed(listOf("http", "python"), used = listOf("python"))
-
-        // then
-        assert(listed == "- `http`: Requests.\n- `python`: Python. (used)\n\n### The python skill\n\nIt runs.")
-    }
-
-    @Test
     fun `should show the cogitation in the metacognition skill without the annotations of its serialization`() {
         // when
         val metacognition = skill("metacognition").document

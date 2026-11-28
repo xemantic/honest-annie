@@ -38,12 +38,15 @@ class CognitionSerializationTest {
     )
 
     private val cogitation = Cogitation(
-        constitution = "Be honest",
+        constitution = Constitution("Be honest", "test-model"),
         enunciations = listOf(
             Enunciation(
                 actant = Actant.INVOKER,
                 initiated = initiated,
-                phenomena = listOf(Phenomenon.Text(ref = "sha256:01", length = 15, lines = 1))
+                phenomena = listOf(
+                    Phenomenon.Text(ref = "sha256:01", length = 15, lines = 1),
+                    Phenomenon.Skill(name = "python", ref = "sha256:06")
+                )
             ),
             Enunciation(
                 actant = Actant.SELF,
@@ -108,7 +111,7 @@ class CognitionSerializationTest {
         val json: JsonElement = Json.parseToJsonElement(Json.encodeToString(cogitation))
 
         // then
-        assert(json.keys == setOf("constitution", "enunciations", "depth", "computer", "repl"))
+        assert(json.keys == setOf("constitution", "enunciations", "depth", "computer"))
         assert(json["enunciations"][1].keys == setOf("actant", "initiated", "finalized", "id", "phenomena", "inference"))
         assert(json["enunciations"][1]["inference"].keys == setOf("model", "provider", "tokens", "stop"))
         assert(json["enunciations"][1]["inference"]["tokens"] == Json.parseToJsonElement("""{"input": 100, "output": 20}"""))

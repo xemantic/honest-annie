@@ -138,6 +138,8 @@ class ExecutorProcess(
                             val cogitations = if (response.ancestors) context.ancestorCogitations() else listOf(context.cogitation())
                             send(ExecutorRequest.Recalled(response.recall, cogitations))
                         }
+                        is ExecutorResponse.RecallConstitutions ->
+                            send(ExecutorRequest.RecalledConstitutions(response.recall, context.constitutions(response.model)))
                         is ExecutorResponse.Load -> send(ExecutorRequest.Loaded(response.load, context.content(response.ref)))
                         else -> outcome = response
                     }
@@ -162,9 +164,9 @@ class ExecutorProcess(
 
         // the edits are applied by the executor, to the files of its computer
         override suspend fun execute(intent: Phenomenon.Intent, context: IntentContext): ExecutedIntent =
-            when (val response = request(ExecutorRequest.Execute(randomId(), id, intent, context.skills, context.usedSkills), context)) {
+            when (val response = request(ExecutorRequest.Execute(randomId(), id, intent, context.skills, context.usedSkills, context.constitution, context.repl), context)) {
                 is ExecutorResponse.Executed -> ExecutedIntent(response.result, response.output, response.invoked, response.contents, response.skills)
-                is ExecutorResponse.Recall, is ExecutorResponse.Load -> error("A recall or a load is answered by the request, never its outcome")
+                is ExecutorResponse.Recall, is ExecutorResponse.RecallConstitutions, is ExecutorResponse.Load -> error("A recall or a load is answered by the request, never its outcome")
                 is ExecutorResponse.Failed -> throw IllegalStateException(
                     "The executor failed to execute the intent:\n${response.reason}"
                 )
@@ -181,8 +183,13 @@ class ExecutorProcess(
 
     }
 
-    /** Ends the input of the process, which then exits, destroyed when it does not in a while. */
+    /**
+     * Ends the input of the process, which then exits, destroyed when it does not in a while,
+     * together with the processes the intents left running, e.g. started without being awaited.
+     */
     override fun close() {
+        // listed before the process exits, as they are given to another parent once it does, no longer its descendants
+        val leftRunning = process.descendants().toList()
         try {
             requests.close()
         } catch (_: IOException) {
@@ -191,6 +198,10 @@ class ExecutorProcess(
         if (!process.waitFor(10, TimeUnit.SECONDS)) {
             logger.warn { "Executor process ${process.pid()} did not exit, destroying it" }
             process.destroyForcibly()
+        }
+        leftRunning.filter { it.isAlive }.forEach {
+            logger.info { "Destroying process ${it.pid()} left running by the intents of executor process ${process.pid()}" }
+            it.destroyForcibly()
         }
     }
 

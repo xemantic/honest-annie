@@ -47,29 +47,29 @@ class ProcessesTest {
     }
 
     @Test
-    fun `should execute process with input, in directory, with environment`() = runTest(timeout = 5.minutes) {
+    fun `should execute process with stdin, in directory, with environment`() = runTest(timeout = 5.minutes) {
         // given
         val directory = createTempDirectory("annie-process")
 
         // when
         val execution = executeProcess(
             command = listOf("bash", "-c", "cat; pwd -P; echo \$GREETING"),
-            input = "from input\n",
+            stdin = "from stdin\n".encodeToByteArray(),
             directory = directory.toString(),
             environment = mapOf("GREETING" to "hello")
         )
 
         // then
         assert(execution.succeeded)
-        assert(execution.stdout == "from input\n${directory.toRealPath()}\nhello\n")
+        assert(execution.stdout == "from stdin\n${directory.toRealPath()}\nhello\n")
     }
 
     @Test
-    fun `should not wait on input the process does not read`() = runTest(timeout = 5.minutes) {
+    fun `should not wait on stdin the process does not read`() = runTest(timeout = 5.minutes) {
         // when
         val execution = executeProcess(
             command = listOf("true"),
-            input = "x".repeat(10_000_000)
+            stdin = ByteArray(10_000_000)
         )
 
         // then
@@ -81,12 +81,36 @@ class ProcessesTest {
         // when
         val execution = executeProcess(
             command = listOf("bash", "-c", "head -c 100000 /dev/zero | tr '\\0' a"),
-            maxOutputLength = 10
+            maxOutputSize = 10
         )
 
         // then
         assert(execution.succeeded)
-        assert(execution.stdout == "aaaaaaaaaa\n[99990 more characters truncated]")
+        assert(execution.stdout == "aaaaaaaaaa\n[99990 more bytes truncated]")
+        assert(execution.stdoutBytes.decodeToString() == "aaaaaaaaaa")
+    }
+
+    @Test
+    fun `should keep binary output of process intact`() = runTest(timeout = 5.minutes) {
+        // when
+        val execution = executeProcess(listOf("bash", "-c", "printf '\\x89PNG\\xff\\xfe\\x00'"))
+
+        // then
+        assert(execution.succeeded)
+        assert(execution.stdoutBytes.contentEquals(byteArrayOf(0x89.toByte(), 'P'.code.toByte(), 'N'.code.toByte(), 'G'.code.toByte(), 0xff.toByte(), 0xfe.toByte(), 0)))
+    }
+
+    @Test
+    fun `should pass binary stdin to process intact`() = runTest(timeout = 5.minutes) {
+        // given
+        val bytes = ByteArray(256) { it.toByte() }
+
+        // when
+        val execution = executeProcess(listOf("cat"), stdin = bytes)
+
+        // then
+        assert(execution.succeeded)
+        assert(execution.stdoutBytes.contentEquals(bytes))
     }
 
     @Test

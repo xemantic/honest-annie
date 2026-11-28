@@ -40,6 +40,7 @@ Nor can a lambda passed to a function which is not inline, e.g. `joinToString`: 
 A bash script is written as it is, never embedded in a Kotlin string,
 and runs as a process, its result being what it wrote, followed by its exit code.
 It cannot use `agency`: enunciate an answer it computed by a Kotlin script, or write it as your text.
+Nor does it reach a web API, which a cogitation you invoke does through the `http` skill, see Skills.
 The `timeout` of a call, in seconds, cancels its script, by default never, but a bash one after 60:
 a bash process is destroyed, while Kotlin code blocking its thread, rather than suspending, runs on, and your next calls wait for it.
 

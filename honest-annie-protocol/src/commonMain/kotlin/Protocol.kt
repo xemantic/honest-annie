@@ -51,7 +51,8 @@ sealed interface ExecutorRequest {
      * responded by [ExecutorResponse.Executed], or by [ExecutorResponse.Failed] when the executor fails to execute it,
      * not when the intent fails, which is its result,
      * preceded by an [ExecutorResponse.Recall] whenever the intent asks for its cogitation, see [IntentContext],
-     * given the [skills] its cogitation can use, and the [usedSkills] it uses, see [IntentContext.skills].
+     * given the [skills] its cogitation can use, and the [usedSkills] it uses, see [IntentContext.skills],
+     * its [constitution], see [IntentContext.constitution], and its [repl], see [IntentContext.repl].
      */
     @Serializable
     data class Execute(
@@ -59,7 +60,9 @@ sealed interface ExecutorRequest {
         val session: String,
         val intent: Phenomenon.Intent,
         val skills: List<String> = emptyList(),
-        val usedSkills: Set<String> = emptySet()
+        val usedSkills: Set<String> = emptySet(),
+        val constitution: Constitution? = null,
+        val repl: String? = null
     ) : ExecutorRequest
 
     /**
@@ -70,6 +73,13 @@ sealed interface ExecutorRequest {
     data class Recalled(
         val recall: String,
         val cogitations: List<Cogitation>
+    ) : ExecutorRequest
+
+    /** The [constitutions] the [ExecutorResponse.RecallConstitutions] of the [recall] id asks for. */
+    @Serializable
+    data class RecalledConstitutions(
+        val recall: String,
+        val constitutions: List<Constitution>
     ) : ExecutorRequest
 
     /** The [content] the [ExecutorResponse.Load] of the [load] id asks for, `null` when the harness keeps none of its ref. */
@@ -104,18 +114,36 @@ interface IntentContext {
     val skills: List<String>
     /** The names of the skills the cogitation uses, see [Cogitation.usedSkills], told along the request too. */
     val usedSkills: Set<String>
+    /** The constitution of the cogitation, see [Agency.constitution], told along the request too, `null` when not told. */
+    val constitution: Constitution?
+    /** The REPL of the cogitation, see [Agency.repl], told along the request too, `null` when not told. */
+    val repl: String?
     suspend fun cogitation(): Cogitation
     suspend fun ancestorCogitations(): List<Cogitation>
+    /** See [Metacognition.constitutions]. */
+    suspend fun constitutions(model: String?): List<Constitution>
     /** The content of the [ref], see [Phenomenon.Text.ref], `null` when the harness keeps none. */
     suspend fun content(ref: String): ByteArray?
 }
 
-/** The [IntentContext] of cogitations at hand, and of the [contents] of their phenomena, e.g. of a REPL in the process of the harness itself. */
-fun IntentContext(cogitation: Cogitation, ancestorCogitations: List<Cogitation>, contents: Contents): IntentContext = object : IntentContext {
+/**
+ * The [IntentContext] of cogitations at hand, of the [contents] of their phenomena, and of the [constitutions] kept,
+ * e.g. of a REPL in the process of the harness itself.
+ */
+fun IntentContext(
+    cogitation: Cogitation,
+    ancestorCogitations: List<Cogitation>,
+    contents: Contents,
+    constitutions: List<Constitution> = listOf(cogitation.constitution)
+): IntentContext = object : IntentContext {
     override val skills: List<String> = cogitation.skills
     override val usedSkills: Set<String> = cogitation.usedSkills.toSet()
+    override val constitution: Constitution = cogitation.constitution
+    override val repl: String = cogitation.repl
     override suspend fun cogitation(): Cogitation = cogitation
     override suspend fun ancestorCogitations(): List<Cogitation> = ancestorCogitations
+    override suspend fun constitutions(model: String?): List<Constitution> =
+        constitutions.filter { model == null || it.model == model }
     override suspend fun content(ref: String): ByteArray? = contents.content(ref)
 }
 
@@ -134,6 +162,17 @@ sealed interface ExecutorResponse {
         override val id: String,
         val recall: String,
         val ancestors: Boolean = false
+    ) : ExecutorResponse
+
+    /**
+     * Recalls the constitutions meant for the [model], see [IntentContext.constitutions],
+     * answered by [ExecutorRequest.RecalledConstitutions] of the same [recall] id, the intent still executing.
+     */
+    @Serializable
+    data class RecallConstitutions(
+        override val id: String,
+        val recall: String,
+        val model: String? = null
     ) : ExecutorResponse
 
     /**
@@ -215,25 +254,32 @@ private fun String.message(): String? =
     if (MESSAGE_SEPARATOR in this) substringAfterLast(MESSAGE_SEPARATOR).trimEnd('\r') else null
 
 /**
- * The invocation of a cogitation, see [Agency.invoke], made by the agency of the executor:
- * on a new [Computer] of the [computer] type, its first REPL being the [repl] given, or a new one,
- * or on the computer of the invoker, in the [repl] given, or else in a new one when [independent], or in the one of the invoker,
+ * The invocation of a cogitation, see [Agency.invoke], made by the agency of the executor of a cogitation under the [current] constitution, in the [currentRepl]:
+ * on a new [Computer] of the [computer] type, in its `default` REPL, unless another [repl] than the current one is given,
+ * or on the computer of the invoker, in the [repl] given,
+ * the [constitution] and the [repl] being `null` in the invocation when they are the current ones,
  * able to load the [skills], or the ones of the invoker when `null`, and using the ones of [use] from the start.
  */
 fun invocation(
     prompt: String,
-    constitution: String?,
+    constitution: Constitution,
+    current: Constitution?,
     computer: String?,
-    repl: String?,
+    repl: String,
+    currentRepl: String?,
     independent: Boolean,
     skills: List<String>? = null,
     use: List<String> = emptyList()
 ): Invocation = Invocation(
     id = randomId(),
     prompt = prompt,
-    constitution = constitution,
+    constitution = constitution.takeUnless { current != null && it.id == current.id },
     computer = computer?.let { Computer(type = it) },
-    repl = repl ?: if (computer != null || independent) randomId() else null,
+    repl = when {
+        repl != currentRepl -> repl
+        computer != null -> "default"
+        else -> null
+    },
     independent = independent,
     skills = skills,
     use = use

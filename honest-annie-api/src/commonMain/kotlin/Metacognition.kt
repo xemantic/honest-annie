@@ -31,7 +31,12 @@ interface Metacognition {
     /** The path from the root, or from an `independent` one, see [Agency.invoke], to the parent, empty for the root */
     suspend fun ancestorCogitations(): List<Cogitation>
     /**
-     * The content of the [phenomenon] as text: of a [Phenomenon.Text], or a [Phenomenon.Monologue], or of [Phenomenon.Data] of UTF-8 text, e.g. JSON,
+     * The constitutions the host keeps, meant for the [model], or for any when `null`, in the order they were created:
+     * the original ones, and every one altering another, see [Constitution.alters], also of earlier trees of cogitations.
+     */
+    suspend fun constitutions(model: String? = null): List<Constitution>
+    /**
+     * The content of the [phenomenon] as text: of a [Phenomenon.Text], a [Phenomenon.Monologue], or a [Phenomenon.Skill], or of [Phenomenon.Data] of UTF-8 text, e.g. JSON,
      * the script of an [Phenomenon.Intent], the reason of an [Phenomenon.Impediment],
      * e.g. `metacognition.readText(metacognition.cogitation().enunciations[3].phenomena[0])`.
      * @return the [lines], each range of line numbers, in their order, as in the text, unnumbered, the whole text when no [lines] is given
@@ -44,19 +49,19 @@ interface Metacognition {
 /**
  * Cognitive process instance
  * @property depth how deep this cogitation is in its recursive tree: 0
- * @property computer the computer its intents execute on, unless an intent names a REPL open on another one
- * @property repl the REPL of the [computer] its intents execute in, keeping their declarations,
+ * @property computer the computer its intents execute on
+ * @property repl the REPL of the [computer] its intents execute in, keeping their declarations, `default` the first one of each computer,
  * shared with the cogitations it invokes, unless they run in another one, see [Agency.invoke].
  * @property skills the names of the skills it can use, see [Agency.use], given by its invoker, see [Agency.invoke].
  * @property usedSkills the names of the skills it uses, in their order, provided to its scripts.
  */
 @Serializable
 data class Cogitation(
-    val constitution: String,
+    val constitution: Constitution,
     val enunciations: List<Enunciation>,
     val depth: Int = 0,
     val computer: Computer = Computer(),
-    val repl: String = randomId(),
+    val repl: String = "default",
     val skills: List<String> = emptyList(),
     val usedSkills: List<String> = emptyList()
 )
@@ -121,6 +126,9 @@ sealed interface Phenomenon {
         val lines: Int,
         val contentType: String = "text/markdown"
     ) : Phenomenon
+    /** The document of the skill of the [name], perceived once it is used, see [Agency.use], or after the prompt of a cogitation invoked using it */
+    @Serializable
+    data class Skill(val name: String, val ref: String) : Phenomenon
     /** e.g. image, PDF, etc. */
     @Serializable
     data class Data(
@@ -167,6 +175,7 @@ data class Actant(val type: Type, val name: String, val spec: String? = null) {
  *
  * @property model the canonical id of the model which inferred, the same at every endpoint serving it.
  * @property provider who served the inference, e.g. `anthropic`, `bedrock`, `openai`, or the host of another OpenAI-compatible endpoint.
+ * @property constitution the [Constitution.id] of the constitution it inferred under, the one of the agency of the intent it expressed, see [Agency.constitution].
  * @property tokens the numbers of tokens by their category, the categories being disjoint, so that each token is counted once, and summing up to the [total]:
  * `input` processed anew, neither read from a cache, nor written to it, and `output`, except the `reasoning`, always present,
  * the other categories only with tokens, e.g. `cacheRead`, `cacheWrite`, of a cache whose lifetime is not reported, `cacheWrite5m`, `cacheWrite1h`,
@@ -177,6 +186,7 @@ data class Actant(val type: Type, val name: String, val spec: String? = null) {
 data class Inference(
     val model: String,
     val provider: String,
+    val constitution: String? = null,
     val tokens: Map<String, Long> = mapOf("input" to 0L, "output" to 0L),
     val stop: Stop? = null
 ) {
@@ -207,7 +217,7 @@ data class Inference(
  * A computer the intents of cogitations execute on, see [Cogitation.computer], identified by its [id],
  * of a [type] the host offers, e.g. one with a GPU, a new one being started for an invoked cogitation, see [Agency.invoke].
  * Each computer runs REPLs, sessions keeping the declarations of the intents executed in them, see [Cogitation.repl],
- * each name of a REPL naming a single one in the tree of cogitations, see [Phenomenon.Intent.repl].
+ * each name of a REPL naming a single one of the computer, the first one being `default`, see [Phenomenon.Intent.repl].
  */
 @Serializable
 data class Computer(

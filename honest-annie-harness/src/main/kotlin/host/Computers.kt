@@ -21,6 +21,7 @@ package com.xemantic.annie.harness.host
 import com.xemantic.annie.Computer
 import com.xemantic.annie.Contents
 import com.xemantic.annie.ExecutedIntent
+import com.xemantic.annie.Constitution
 import com.xemantic.annie.IntentContext
 import com.xemantic.annie.Metacognition
 import com.xemantic.annie.Phenomenon
@@ -37,12 +38,13 @@ import java.util.concurrent.ConcurrentHashMap
  * the executor of every intent of the tree, executing it in the REPL it names, by default the one of its cogitation,
  * see [Phenomenon.Intent.repl], one intent at a time in each REPL,
  * as its declarations, and its `agency` and `metacognition`, belong to the intent it executes.
- * Each name of a REPL names a single one in the tree, on the computer it was first given to,
- * the first REPL of a computer started, see [start], or else the computer of the cogitation of the first intent naming it.
+ * Each name of a REPL names a single one of its computer, opened on it by the first intent naming it,
+ * the REPL of a cogitation being `default` on a computer started for it, unless its invoker named another one.
  *
  * A computer is started by the [provider] when an intent first executes on it, and a REPL opened on it
- * when an intent first executes in it, both kept until the tree of cogitations rests, see [close],
- * as the cogitations invoked by its cogitation share them.
+ * when an intent first executes in it, both kept until the cogitation it was started for rests, see [stop],
+ * as the cogitations invoked by its cogitation share them, and no other cogitation can reach them,
+ * the one of the root cogitation until the whole tree rests, see [close].
  * The content of the phenomena an intent reads is the one the [contents] of the host keep.
  */
 internal class Computers(
@@ -83,37 +85,32 @@ internal class Computers(
     /** The computers started, by their id. */
     private val started = ConcurrentHashMap<String, Started>()
 
-    /** The computers of the REPLs, by the name of the REPL. */
-    private val hosts = ConcurrentHashMap<String, Started>()
-
-    /**
-     * Starts the [computer], its first REPL being the [repl], unless it is already running,
-     * returning whether the name of the [repl] is its own, rather than of a REPL of another computer.
-     */
-    fun start(computer: Computer, repl: String): Boolean {
-        val running = started.computeIfAbsent(computer.id) { Started(computer) }
-        return hosts.putIfAbsent(repl, running).let { it == null || it === running }
+    /** Gives the [computer] to the tree, started by the [provider] once an intent first executes on it. */
+    fun start(computer: Computer) {
+        started.computeIfAbsent(computer.id) { Started(computer) }
     }
-
-    /** The computer the [repl] of this name is open on, or given to, `null` when no cogitation of the tree has it yet. */
-    fun hosting(repl: String): Computer? = hosts[repl]?.computer
 
     // the edits are applied by the computer, to its files
     override suspend fun execute(
         intent: Phenomenon.Intent,
         metacognition: Metacognition,
         usedSkills: Set<String>,
-        skills: List<String>
+        skills: List<String>,
+        constitution: Constitution?,
+        repl: String?
     ): ExecutedIntent {
         val cogitation = metacognition.cogitation()
         val name = intent.repl ?: cogitation.repl
         val own = started[cogitation.computer.id] ?: return notRunning(cogitation.computer)
-        val open = hosts.computeIfAbsent(name) { own }.repl(name)
+        val open = own.repl(name)
         val context = object : IntentContext {
             override val skills = skills
             override val usedSkills = usedSkills
+            override val constitution = constitution
+            override val repl = repl
             override suspend fun cogitation() = cogitation
             override suspend fun ancestorCogitations() = metacognition.ancestorCogitations()
+            override suspend fun constitutions(model: String?) = metacognition.constitutions(model)
             override suspend fun content(ref: String) = contents.content(ref)
         }
         return open.mutex.withLock { open.repl.execute(intent, context) }
@@ -124,13 +121,20 @@ internal class Computers(
         intent: Phenomenon.Intent,
         metacognition: Metacognition,
         usedSkills: Set<String>,
-        skills: List<String>
-    ): ExecutedIntent = execute(intent.copy(edits = emptyList()), metacognition, usedSkills, skills)
+        skills: List<String>,
+        constitution: Constitution?,
+        repl: String?
+    ): ExecutedIntent = execute(intent.copy(edits = emptyList()), metacognition, usedSkills, skills, constitution, repl)
 
     private fun notRunning(computer: Computer) = ExecutedIntent(listOf(Phenomenon.Impediment(
         "The computer ${computer.id} of the cogitation is not running, " +
             "so that neither the edits of the intent were applied, nor its script executed."
     )))
+
+    /** Stops the [computer], and closes the REPLs opened on it, once the cogitation it was started for rests. */
+    fun stop(computer: Computer) {
+        started.remove(computer.id)?.close()
+    }
 
     /** Stops every computer started, and closes the REPLs opened on them, once the tree of cogitations rests. */
     override fun close() {
