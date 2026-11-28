@@ -36,7 +36,7 @@ and the agent's directory of each job holds `honest-annie.txt`, her answer,
 
 ## Comparing constitutions
 
-Kimi K3 is constituted by [constitutions/kimi.md](../../honest-annie-harness/src/main/constitutions/kimi.md),
+Kimi K3 is constituted by [moonshot/kimi.md](../../honest-annie-api/src/constitutions/moonshot/kimi.md),
 whatever the provider names it, e.g. `kimi-k3` or `moonshotai/Kimi-K3`,
 so the evaluated commit carries the constitution of its runs.
 

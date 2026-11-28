@@ -64,17 +64,18 @@ tasks.named<JavaExec>("run") {
 // Fills the constitution and skill templates with the sources of the API, of the agency and the text building,
 // and of the skills, Python, the metacognition, JSON and the harness, as resources,
 // the API without its implementation, being of expect declarations, whose actual ones the constitutions omit:
-// constitution.md, the default one, constitutions/<family>.md, the ones of model families, see Constitution.kt,
-// and skills/<name>.md, the documents of the core skills, kept next to the sources they paste, in the API, or in the harness for the harness skill,
-// listed by skills/index, see Skills.kt.
+// constitution.md, the default one, of default.md, constitutions/<family>.md, the ones of model families, see Constitution.kt,
+// of <vendor>/<family>.md, e.g. anthropic/claude-fable.md, the vendor only organizing them,
+// both of src/constitutions of the API, whose other files are the parts they include by {{> <part>.md}}, e.g. preamble.md,
+// and skills/<name>.md, the documents of the core skills, listed by skills/index, see Skills.kt,
+// the templates kept next to the sources they paste, in src/skills of the API, or in src/main/skills of the harness for the harness skill.
 val generateConstitution = tasks.register("generateConstitution") {
     group = "annie"
     description = "Generates the constitution and skill resources from their templates and the API, skill and harness sources"
-    val default = layout.projectDirectory.file("src/main/constitution.md")
-    val families = layout.projectDirectory.dir("src/main/constitutions")
+    val constitutions = rootProject.layout.projectDirectory.dir("honest-annie-api/src/constitutions")
     val apiSourceDir = rootProject.layout.projectDirectory.dir("honest-annie-api/src/commonMain/kotlin")
     val skills = listOf(
-        rootProject.layout.projectDirectory.dir("honest-annie-api/src/commonMain/skills"),
+        rootProject.layout.projectDirectory.dir("honest-annie-api/src/skills"),
         layout.projectDirectory.dir("src/main/skills")
     )
     // the sources of each placeholder, the ones after the first appended without their package
@@ -86,8 +87,7 @@ val generateConstitution = tasks.register("generateConstitution") {
         "harness" to listOf(layout.projectDirectory.file("src/main/kotlin/Harness.kt"))
     )
     val outputDir = layout.buildDirectory.dir("generated/constitution/resources")
-    inputs.file(default)
-    inputs.dir(families)
+    inputs.dir(constitutions)
     skills.forEach { inputs.dir(it) }
     inputs.files(sources.values.flatten())
     outputs.dir(outputDir)
@@ -101,21 +101,36 @@ val generateConstitution = tasks.register("generateConstitution") {
         // the API is shown by its declarations, implemented by the actual ones of the implMain of the api
         val expect = Regex("""^expect """, RegexOption.MULTILINE)
         val packageDeclaration = Regex("""\A\s*package [\w.]+\s*""")
+        val include = Regex("""\{\{> ([\w./-]+)}}""")
         val output = outputDir.get().asFile
         output.deleteRecursively()
         val skillFiles = skills.flatMap { dir -> dir.asFile.listFiles { file -> file.extension == "md" }!!.toList() }.sortedBy { it.name }
         check(skillFiles.map { it.name }.distinct().size == skillFiles.size) { "Skills of the same name: $skillFiles" }
-        val templates = mapOf("constitution.md" to default.asFile) +
-                families.asFile.listFiles { file -> file.extension == "md" }!!.associateBy { "constitutions/${it.name}" } +
+        val constitutionsDir = constitutions.asFile
+        val families = constitutionsDir.listFiles { file -> file.isDirectory }!!
+            .flatMap { vendor -> vendor.listFiles { file -> file.extension == "md" }!!.toList() }
+        check(families.map { it.name }.distinct().size == families.size) { "Constitutions of the same family: $families" }
+        val templates = mapOf("constitution.md" to constitutionsDir.resolve("default.md")) +
+                families.associateBy { "constitutions/${it.name}" } +
                 skillFiles.associateBy { "skills/${it.name}" }
+        // the parts a constitution includes, themselves including others, resolved against src/constitutions
+        fun included(text: String, depth: Int = 0): String {
+            check(depth < 8) { "Parts including each other: $text" }
+            return text.replace(include) { match ->
+                val part = constitutionsDir.resolve(match.groupValues[1])
+                check(part.isFile) { "No part ${match.groupValues[1]} in $constitutionsDir" }
+                included(part.readText().trimEnd(), depth + 1)
+            }
+        }
+        val texts = templates.mapValues { (_, template) -> included(template.readText()) }
         // each source pasted somewhere, so that a misspelled placeholder fails the build
         sources.keys.forEach { name ->
-            check(templates.values.any { "{{$name}}" in it.readText() }) { "No template has {{$name}}" }
+            check(texts.values.any { "{{$name}}" in it }) { "No template has {{$name}}" }
         }
         output.resolve("skills").mkdirs()
         output.resolve("skills/index").writeText(skillFiles.joinToString("") { "${it.nameWithoutExtension}\n" })
-        templates.forEach { (path, template) ->
-            val constitution = sources.entries.fold(template.readText()) { text, (name, files) ->
+        texts.forEach { (path, template) ->
+            val constitution = sources.entries.fold(template) { text, (name, files) ->
                 val placeholder = "{{$name}}"
                 if (placeholder !in text) return@fold text
                 text.replace(placeholder, files.mapIndexed { index, file ->
