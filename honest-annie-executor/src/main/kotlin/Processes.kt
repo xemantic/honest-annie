@@ -51,8 +51,8 @@ fun executeProcess(
         }
         .start()
     try {
-        val output = Capture(process.inputStream, maxOutputLength)
-        val error = Capture(process.errorStream, maxOutputLength)
+        val stdout = Capture(process.inputStream, maxOutputLength)
+        val stderr = Capture(process.errorStream, maxOutputLength)
         thread(isDaemon = true, name = "process input") {
             try {
                 process.outputStream.use { stream -> input?.let { stream.write(it.toByteArray()) } }
@@ -61,12 +61,12 @@ fun executeProcess(
             }
         }
         val exited = waitUntil(deadline) { process.waitFor(it, NANOSECONDS) }
-                && waitUntil(deadline) { output.read.await(it, NANOSECONDS) }
-                && waitUntil(deadline) { error.read.await(it, NANOSECONDS) }
+                && waitUntil(deadline) { stdout.read.await(it, NANOSECONDS) }
+                && waitUntil(deadline) { stderr.read.await(it, NANOSECONDS) }
         return Execution(
             exitCode = if (exited) process.exitValue() else null,
-            output = output.text,
-            error = error.text
+            stdout = stdout.text,
+            stderr = stderr.text
         )
     } finally {
         // the descendants first, as they cannot be reached once the process is destroyed

@@ -56,7 +56,7 @@ class AnnieConventionPlugin : Plugin<Project> {
 /**
  * The JVM arguments of everything running scripts of cognizers: the tests, and the harness.
  * The fast JAR file system of the Kotlin compiler calls sun.misc.Unsafe, the option being unknown before JDK 23,
- * and Jep, embedding CPython for agency.python, loads its native library with System.load, restricted since JDK 24.
+ * and Jep, embedding CPython for python, loads its native library with System.load, restricted since JDK 24.
  */
 val annieJvmArgs: List<String> = (
     if (JavaVersion.current().isCompatibleWith(JavaVersion.VERSION_23)) listOf("--sun-misc-unsafe-memory-access=allow")

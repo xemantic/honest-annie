@@ -27,17 +27,20 @@ import kotlin.test.Test
 class ConstitutionTest {
 
     @Test
-    fun `should load the constitution filled with the API and harness sources`() {
+    fun `should load the constitution filled with the API sources`() {
         // when
         val loaded = defaultConstitution
 
         // then
         assert(loaded.startsWith("# The constitution of honest-annie\n\n## Identity\n\n"))
         assert("interface Agency" in loaded)
-        assert("class Cogitation(" in loaded)
         assert("{{api}}" !in loaded)
-        // the source of the harness, compiled into honest-annie, is part of the constitution
-        assert("internal suspend fun unfold(" in loaded && "{{harness}}" !in loaded && "\n````\n\n## Your answer\n\n" in loaded)
+        // the skills are documented by their documents, listed by the host for each cogitation
+        assert("{{skills}}" in loaded && "interface Metacognition" !in loaded && "interface Python" !in loaded && "\n## HTTP\n" !in loaded)
+        // the building of texts is appended to the agency, without a package of its own
+        assert("const val TQ" in loaded && "package com.xemantic.annie\n\n/**\n * Triple quotes" !in loaded)
+        // the source of the harness, compiled into honest-annie, is the document of the harness skill, not part of the constitution
+        assert("internal suspend fun unfold(" !in loaded && "{{harness}}" !in loaded && "\n## Harness\n" !in loaded && "\n## Your answer\n\n" in loaded)
     }
 
     @Test
@@ -50,10 +53,13 @@ class ConstitutionTest {
         assert(loaded.startsWith("# The constitution of honest-annie\n\n## Identity\n\n"))
         assert("\n## Judgment and computation\n" in loaded)
         assert("interface Agency" in loaded)
-        assert("class Cogitation(" in loaded)
         assert("{{api}}" !in loaded)
-        // the source of the harness, compiled into honest-annie, is part of the constitution
-        assert("internal suspend fun unfold(" in loaded && "{{harness}}" !in loaded && "\n````\n\n## Your answer\n\n" in loaded)
+        // the skills are documented by their documents, listed by the host for each cogitation
+        assert("{{skills}}" in loaded && "interface Metacognition" !in loaded && "interface Python" !in loaded && "\n## HTTP\n" !in loaded)
+        // the building of texts is appended to the agency, without a package of its own
+        assert("const val TQ" in loaded && "package com.xemantic.annie\n\n/**\n * Triple quotes" !in loaded)
+        // the source of the harness, compiled into honest-annie, is the document of the harness skill, not part of the constitution
+        assert("internal suspend fun unfold(" !in loaded && "{{harness}}" !in loaded && "\n## Harness\n" !in loaded && "\n## Your answer\n\n" in loaded)
     }
 
     @Test
@@ -77,10 +83,13 @@ class ConstitutionTest {
         assert("\n## Steps\n" in loaded)
         assert("\n## Changing files\n" in loaded)
         assert("interface Agency" in loaded)
-        assert("class Cogitation(" in loaded)
         assert("{{api}}" !in loaded)
-        // the source of the harness, compiled into honest-annie, is part of the constitution
-        assert("internal suspend fun unfold(" in loaded && "{{harness}}" !in loaded && "\n````\n\n## Your answer\n\n" in loaded)
+        // the skills are documented by their documents, listed by the host for each cogitation
+        assert("{{skills}}" in loaded && "interface Metacognition" !in loaded && "interface Python" !in loaded && "\n## HTTP\n" !in loaded)
+        // the building of texts is appended to the agency, without a package of its own
+        assert("const val TQ" in loaded && "package com.xemantic.annie\n\n/**\n * Triple quotes" !in loaded)
+        // the source of the harness, compiled into honest-annie, is the document of the harness skill, not part of the constitution
+        assert("internal suspend fun unfold(" !in loaded && "{{harness}}" !in loaded && "\n## Harness\n" !in loaded && "\n## Your answer\n\n" in loaded)
     }
 
     @Test
@@ -102,8 +111,8 @@ class ConstitutionTest {
         assert(kimi != defaultConstitution)
         assert(kimi.startsWith("# The constitution of honest-annie\n\n## Identity\n\n"))
         assert("{{api}}" !in kimi)
-        // the source of the harness, compiled into honest-annie, is part of the constitution
-        assert("internal suspend fun unfold(" in kimi && "{{harness}}" !in kimi && "\n````\n\n## Your answer\n\n" in kimi)
+        // the source of the harness, compiled into honest-annie, is the document of the harness skill, not part of the constitution
+        assert("internal suspend fun unfold(" !in kimi && "{{harness}}" !in kimi && "\n## Harness\n" !in kimi && "\n## Your answer\n\n" in kimi)
     }
 
     @Test
@@ -116,7 +125,8 @@ class ConstitutionTest {
         // models seeing a function changing files called it from scripts, escaping the code they changed for Kotlin
         assert(constitutions.none { "fun edit(" in it || "fun applyEdits(" in it })
         // the edits of the intents of a cogitation are read when researching it, e.g. the one of the parent
-        assert(constitutions.all { "data class Edit(" in it && "changes no file" in it })
+        val metacognition = annieSkills.single { it.name == "metacognition" }.document
+        assert("data class Edit(" in metacognition && "changes no file" in metacognition)
     }
 
     @Test
@@ -127,52 +137,14 @@ class ConstitutionTest {
 
         // then
         // the implementation would only fill the context of a cognizer, which needs to know how to call the API
-        assert(constitutions.all {
-            "operator fun JsonElement.get(key: String): JsonElement\n" in it &&
-                "operator fun CharSequence?.unaryPlus(): Appending\n" in it
-        })
-        assert(constitutions.none {
+        val documents = annieSkills.map { it.document }
+        assert(constitutions.all { "operator fun CharSequence?.unaryPlus(): Appending\n" in it })
+        assert("operator fun JsonElement.get(key: String): JsonElement\n" in annieSkills.single { it.name == "http" }.document)
+        assert((constitutions + documents).none {
             "fun JsonElement.kind()" in it || "appendable.append(" in it || Regex("^expect ", RegexOption.MULTILINE) in it
         })
     }
 
-    @Test
-    fun `should show the cogitation without the annotations of its serialization`() {
-        // when
-        val constitutions = listOf("claude-opus-5-5", "claude-fable-5-2", "deepseek-v4_1-flash", "kimi-k3")
-            .map { constitution(model = it) }
-
-        // then
-        // the serialization is the protocol between the harness and the executor, not what a cognizer acts through
-        // the constitution teaches @Serializable for the JSON of HTTP, so only the declarations of the API are checked
-        assert(constitutions.all { "\ndata class Cogitation(" in it && "\nsealed interface Phenomenon {" in it })
-        assert(constitutions.none { "@Serializable\ndata class Cogitation(" in it || "@Serializable\nsealed interface Phenomenon {" in it })
-    }
-
-    @Test
-    fun `should show the functions navigating JSON in the HTTP section`() {
-        // when
-        val constitutions = listOf("claude-opus-5-5", "claude-fable-5-2", "deepseek-v4_1-flash", "kimi-k3")
-            .map { constitution(model = it) }
-
-        // then
-        assert(constitutions.all {
-            val http = it.substringAfter("\n## HTTP\n").substringBefore("\n## ")
-            "operator fun JsonElement.get(key: String): JsonElement" in http && "{{json}}" !in it
-        })
-        assert(constitutions.none { "operator fun JsonElement.get(key: String)" in it.substringAfter("\n## API\n") })
-    }
-
-    @Test
-    fun `should tell that the Python of scripts cannot import the packages of the task`() {
-        // when
-        val constitutions = listOf("claude-opus-5-5", "claude-fable-5-2", "deepseek-v4_1-flash", "kimi-k3")
-            .map { constitution(model = it) }
-
-        // then
-        // a model ran the tests of the task through it, failing on `No module named 'fastapi'`
-        assert(constitutions.all { "cannot import the packages of the task" in it })
-    }
 
     @Test
     fun `should tell DeepSeek and Kimi to name the file of every edit`() {

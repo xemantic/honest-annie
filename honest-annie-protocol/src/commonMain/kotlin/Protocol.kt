@@ -50,13 +50,16 @@ sealed interface ExecutorRequest {
      * Executes the [intent] in the [session] of its cogitation, created by its first intent, as [ScriptExecutor.execute] does,
      * responded by [ExecutorResponse.Executed], or by [ExecutorResponse.Failed] when the executor fails to execute it,
      * not when the intent fails, which is its result,
-     * preceded by an [ExecutorResponse.Recall] whenever the intent asks for its cogitation, see [IntentContext].
+     * preceded by an [ExecutorResponse.Recall] whenever the intent asks for its cogitation, see [IntentContext],
+     * given the [skills] its cogitation can use, and the [usedSkills] it uses, see [IntentContext.skills].
      */
     @Serializable
     data class Execute(
         val id: String,
         val session: String,
-        val intent: Phenomenon.Intent
+        val intent: Phenomenon.Intent,
+        val skills: List<String> = emptyList(),
+        val usedSkills: Set<String> = emptySet()
     ) : ExecutorRequest
 
     /**
@@ -92,11 +95,15 @@ sealed interface ExecutorRequest {
 }
 
 /**
- * What the agency of the harness tells of the cogitation of an intent, see [Agency.cogitation] and [Agency.ancestorCogitations],
+ * What the metacognition of the harness tells of the cogitation of an intent, see [Metacognition.cogitation] and [Metacognition.ancestorCogitations],
  * and the content of its texts and data, see [Contents],
  * recalled by an executor of another process only when the intent asks for it, see [ExecutorResponse.Recall] and [ExecutorResponse.Load].
  */
 interface IntentContext {
+    /** The names of the skills the cogitation can use, see [Cogitation.skills], told along the request, as each intent needs them. */
+    val skills: List<String>
+    /** The names of the skills the cogitation uses, see [Cogitation.usedSkills], told along the request too. */
+    val usedSkills: Set<String>
     suspend fun cogitation(): Cogitation
     suspend fun ancestorCogitations(): List<Cogitation>
     /** The content of the [ref], see [Phenomenon.Text.ref], `null` when the harness keeps none. */
@@ -105,6 +112,8 @@ interface IntentContext {
 
 /** The [IntentContext] of cogitations at hand, and of the [contents] of their phenomena, e.g. of a REPL in the process of the harness itself. */
 fun IntentContext(cogitation: Cogitation, ancestorCogitations: List<Cogitation>, contents: Contents): IntentContext = object : IntentContext {
+    override val skills: List<String> = cogitation.skills
+    override val usedSkills: Set<String> = cogitation.usedSkills.toSet()
     override suspend fun cogitation(): Cogitation = cogitation
     override suspend fun ancestorCogitations(): List<Cogitation> = ancestorCogitations
     override suspend fun content(ref: String): ByteArray? = contents.content(ref)
@@ -140,7 +149,7 @@ sealed interface ExecutorResponse {
 
     /**
      * The [result] of the intent, see [ScriptExecutor.execute], its [output], the cogitations it [invoked],
-     * and the [contents] of the texts and data of the [result] and the [output], see [ExecutedIntent].
+     * the [contents] of the texts and data of the [result] and the [output], and the [skills] it loaded, see [ExecutedIntent].
      */
     @Serializable
     data class Executed(
@@ -148,12 +157,14 @@ sealed interface ExecutorResponse {
         val result: List<Phenomenon>,
         val output: List<Phenomenon> = emptyList(),
         val invoked: List<Invocation> = emptyList(),
-        val contents: Map<String, @Serializable(with = Base64Serializer::class) ByteArray> = emptyMap()
+        val contents: Map<String, @Serializable(with = Base64Serializer::class) ByteArray> = emptyMap(),
+        val skills: List<String> = emptyList()
     ) : ExecutorResponse {
         override fun equals(other: Any?): Boolean = other is Executed && id == other.id && result == other.result
                 && output == other.output && invoked == other.invoked && contents.keys == other.contents.keys
                 && contents.all { (ref, content) -> content.contentEquals(other.contents[ref]) }
-        override fun hashCode(): Int = listOf(id, result, output, invoked, contents.keys).hashCode()
+                && skills == other.skills
+        override fun hashCode(): Int = listOf(id, result, output, invoked, contents.keys, skills).hashCode()
     }
 
     /** The executor failed to execute the intent, for the [reason], e.g. its session failing to start. */
@@ -206,19 +217,24 @@ private fun String.message(): String? =
 /**
  * The invocation of a cogitation, see [Agency.invoke], made by the agency of the executor:
  * on a new [Computer] of the [computer] type, its first REPL being the [repl] given, or a new one,
- * or on the computer of the invoker, in the [repl] given, or else in a new one when [independent], or in the one of the invoker.
+ * or on the computer of the invoker, in the [repl] given, or else in a new one when [independent], or in the one of the invoker,
+ * able to load the [skills], or the ones of the invoker when `null`, and using the ones of [use] from the start.
  */
 fun invocation(
     prompt: String,
     constitution: String?,
     computer: String?,
     repl: String?,
-    independent: Boolean
+    independent: Boolean,
+    skills: List<String>? = null,
+    use: List<String> = emptyList()
 ): Invocation = Invocation(
     id = randomId(),
     prompt = prompt,
     constitution = constitution,
     computer = computer?.let { Computer(type = it) },
     repl = repl ?: if (computer != null || independent) randomId() else null,
-    independent = independent
+    independent = independent,
+    skills = skills,
+    use = use
 )

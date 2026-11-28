@@ -36,10 +36,13 @@ import kotlin.time.Instant
  * @property invoked the cogitations invoked by the intents of this one, in their order.
  * @property outcomes the responses to the [invoked] cogitations which rested, kept until all of them do,
  * to be appended to the [cogitation] together, in the order of their invocations.
+ * @property constitution the constitution of the [cogitation] before the host filled in its placeholders, e.g. its skills,
+ * inherited by the cogitations it invokes, `null` when it is the one of the [cogitation].
  */
 data class Unfolding(
     val id: String,
     val cogitation: Cogitation,
+    val constitution: String? = null,
     val parent: String? = null,
     val invocation: Invocation? = null,
     val invoked: List<Invocation> = emptyList(),

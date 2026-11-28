@@ -63,7 +63,7 @@ A host which holds what is trusted, and an executor which runs the code:
   so that a container needs no network at all, `agency` being its only way out.
   A remote executor needs a channel over the network, e.g. a WebSocket over TLS with a token of its environment.
 - What is local stays local: `execute`, `python` and `resolveDeclaration` act within the executor.
-- `agency.http` is subject to the network of the environment, none by default when isolated.
+- `http` is subject to the network of the environment, none by default when isolated.
 
 ## The API
 
@@ -168,7 +168,7 @@ and its counting of tokens a reading of its inferences.
 
 | Module | Holds | Depends on |
 |---|---|---|
-| `honest-annie-api` | `Api.kt` and `Json.kt`, what scripts compile against, serializable, pasted into the constitutions | nothing |
+| `honest-annie-api` | `Agency.kt`, `Python.kt`, `Text.kt`, `Metacognition.kt` and `Json.kt`, what scripts compile against, serializable, pasted into the constitutions | nothing |
 | `honest-annie-protocol` | `Protocol.kt`, `ScriptExecutor`, and the edits of intents | `api` |
 | `honest-annie-executor` | the sessions of scripts, Python, processes, `RemoteAgency`, a `main` speaking the protocol | `protocol` |
 | `honest-annie-computer` | `ComputerProvider`, the plugins starting computers and opening REPLs on them, and their aggregate | `protocol` |
@@ -181,7 +181,7 @@ and the executor runs as a process of the host for each computer, see `LocalComp
 speaking the protocol of `Protocol.kt` over its standard input and output,
 the harness only having it on its classpath, to start the process from.
 The protocol is request and response, without calls back to the host:
-what an intent does within its cogitation, invoking and enunciating, is kept by the `ProtocolAgency` of the executor,
+what an intent does within its cogitation, invoking and enunciating, is kept by the agency of the executor, see `SessionScriptExecutor`,
 and responded along the result of the intent,
 which suffices while the harness script runs in the host, see the first open decision.
 The environments and the image do not exist yet.

@@ -1,5 +1,7 @@
 // The API pasted into the constitutions, see generateConstitution of the harness:
-// the agency of the scripts of intents and the cogitation, see Api.kt, and the navigation of JSON, see Json.kt,
+// the agency of the scripts of intents, see Agency.kt, their Python, see Python.kt, the building of their texts, see Text.kt,
+// their metacognition and the cogitation, see Metacognition.kt, and the navigation of JSON, see Json.kt,
+// and the documents of the core skills pasting them, see skills,
 // what the harness and the executor share beyond it, and the implementations, being in honest-annie-protocol,
 // multiplatform, so that a harness, or a cognizer, of another platform than the JVM can use it,
 // and serializable, as the protocol between the harness and the executor carries the cogitation.
@@ -37,9 +39,6 @@ kotlin {
                 api(libs.kotlinx.serialization.json)
                 // await of the scripts
                 api(libs.kotlinx.coroutines.core)
-                // Agency.http, and the navigation of the JSON it receives
-                api(libs.ktor.client.core)
-                api(libs.ktor.serialization.kotlinx.json)
             }
         }
 

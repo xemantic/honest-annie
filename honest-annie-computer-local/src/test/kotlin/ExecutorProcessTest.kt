@@ -61,7 +61,9 @@ class ExecutorProcessTest {
     private val cogitation = Cogitation(
         constitution = "Be honest",
         enunciations = listOf(Enunciation(actant = Actant.INVOKER, phenomena = listOf(image))),
-        depth = 1
+        depth = 1,
+        skills = listOf("http", "metacognition", "python"),
+        usedSkills = listOf("metacognition", "python")
     )
 
     private val context = IntentContext(cogitation, ancestorCogitations = emptyList(), contents = contents)
@@ -79,7 +81,7 @@ class ExecutorProcessTest {
 
         // when
         val result = session.execute(
-            "\"${'$'}{ProcessHandle.current().pid() != ${ProcessHandle.current().pid()}L} ${'$'}{agency.cogitation().depth}\"").result
+            "\"${'$'}{ProcessHandle.current().pid() != ${ProcessHandle.current().pid()}L} ${'$'}{metacognition.cogitation().depth}\"").result
 
         // then
         assert(result == listOf(text("true 1", "text/plain")))
@@ -90,6 +92,8 @@ class ExecutorProcessTest {
         // given
         val recalled = mutableListOf<String>()
         val recording = object : IntentContext {
+            override val skills = listOf("metacognition")
+            override val usedSkills = setOf("metacognition")
             override suspend fun cogitation() = cogitation.also { recalled += "cogitation" }
             override suspend fun ancestorCogitations() = listOf(cogitation.copy(depth = 0)).also { recalled += "ancestors" }
             override suspend fun content(ref: String) = contents.content(ref).also { recalled += "content" }
@@ -100,7 +104,7 @@ class ExecutorProcessTest {
         val unasked = session.execute(Phenomenon.Intent(script = "6 * 7"), recording).result
         val unaskedRecalls = recalled.toList()
         val asked = session.execute(
-            Phenomenon.Intent(script = "\"${'$'}{agency.cogitation().depth} ${'$'}{agency.ancestorCogitations().map { it.depth }}\""), recording
+            Phenomenon.Intent(script = "\"${'$'}{metacognition.cogitation().depth} ${'$'}{metacognition.ancestorCogitations().map { it.depth }}\""), recording
         ).result
 
         // then
@@ -111,12 +115,24 @@ class ExecutorProcessTest {
     }
 
     @Test
+    fun `should respond with the skills loaded by an intent in the executor process`() = test {
+        // given
+        val session = executor.repl()
+
+        // when
+        val executed = session.execute("agency.use(\"http\")")
+
+        // then
+        assert(executed.skills == listOf("http") && executed.result.isEmpty())
+    }
+
+    @Test
     fun `should load the content of a phenomenon from the harness when the intent reads it`() = test {
         // given
         val session = executor.repl()
 
         // when
-        val result = session.execute("agency.readBytes(agency.cogitation().enunciations[0].phenomena[0]).sum()").result
+        val result = session.execute("metacognition.readBytes(metacognition.cogitation().enunciations[0].phenomena[0]).sum()").result
 
         // then
         assert(result == listOf(text("6", "text/plain")))

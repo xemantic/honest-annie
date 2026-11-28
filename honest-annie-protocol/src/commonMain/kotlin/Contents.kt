@@ -22,7 +22,7 @@ package com.xemantic.annie
  * The content of the texts, data and monologues of cogitations, see [Phenomenon.Text], [Phenomenon.Data] and [Phenomenon.Monologue],
  * addressed by its ref, the SHA-256 of the content, see [refOf], so that the same content is kept once,
  * and never changes once kept: the phenomena carry only the ref, the cogitations being recalled without their content,
- * which is read on demand, see [Agency.readText].
+ * which is read on demand, see [Metacognition.readText].
  *
  * The host keeps the content of every cogitation it unfolds, while an executor sends what its intents create
  * along their result, see [ExecutedIntent.contents], and reads the rest from the host, see [IntentContext.content].
@@ -77,11 +77,11 @@ fun Contents.keepAll(contents: Map<String, ByteArray>) {
 fun Contents.of(phenomena: List<Phenomenon>): Map<String, ByteArray> =
     phenomena.mapNotNull { it.ref }.distinct().mapNotNull { ref -> content(ref)?.let { ref to it } }.toMap()
 
-/** The content of this phenomenon as text, see [Agency.readText], its content, if any, being kept by these contents. */
+/** The content of this phenomenon as text, see [Metacognition.readText], its content, if any, being kept by these contents. */
 fun Contents.readText(phenomenon: Phenomenon, lines: List<IntRange> = emptyList()): String =
     phenomenon.textOf(phenomenon.ref?.let(::required), lines)
 
-/** The content of this phenomenon as bytes, see [Agency.readBytes], its content, if any, being kept by these contents. */
+/** The content of this phenomenon as bytes, see [Metacognition.readBytes], its content, if any, being kept by these contents. */
 fun Contents.readBytes(phenomenon: Phenomenon): ByteArray =
     phenomenon.bytesOf(phenomenon.ref?.let(::required))
 
@@ -97,7 +97,7 @@ val Phenomenon.ref: String? get() = when (this) {
 }
 
 /**
- * The content of this phenomenon as text, see [Agency.readText], given the [content] of its [ref], if it has one,
+ * The content of this phenomenon as text, see [Metacognition.readText], given the [content] of its [ref], if it has one,
  * in the [lines], each range of line numbers, in their order, the whole text when none is given.
  */
 fun Phenomenon.textOf(content: ByteArray?, lines: List<IntRange> = emptyList()): String {
@@ -108,7 +108,7 @@ fun Phenomenon.textOf(content: ByteArray?, lines: List<IntRange> = emptyList()):
             checkNotNull(content) { "No content of $ref" }.decodeToString(throwOnInvalidSequence = true)
         } catch (e: CharacterCodingException) {
             throw IllegalArgumentException(
-                "The data of $contentType, $size bytes, is no UTF-8 text, read its bytes with agency.readBytes", e
+                "The data of $contentType, $size bytes, is no UTF-8 text, read its bytes with metacognition.readBytes", e
             )
         }
         is Phenomenon.Intent -> script
@@ -117,7 +117,7 @@ fun Phenomenon.textOf(content: ByteArray?, lines: List<IntRange> = emptyList()):
     return if (lines.isEmpty()) text else text.selectLines(lines)
 }
 
-/** The content of this phenomenon as bytes, see [Agency.readBytes], given the [content] of its [ref], if it has one. */
+/** The content of this phenomenon as bytes, see [Metacognition.readBytes], given the [content] of its [ref], if it has one. */
 fun Phenomenon.bytesOf(content: ByteArray?): ByteArray = when (this) {
     is Phenomenon.Text, is Phenomenon.Data, is Phenomenon.Monologue -> checkNotNull(content) { "No content of $ref" }
     else -> textOf(null).encodeToByteArray()

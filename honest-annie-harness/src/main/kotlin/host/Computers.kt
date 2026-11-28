@@ -18,11 +18,11 @@
 
 package com.xemantic.annie.harness.host
 
-import com.xemantic.annie.Agency
 import com.xemantic.annie.Computer
 import com.xemantic.annie.Contents
 import com.xemantic.annie.ExecutedIntent
 import com.xemantic.annie.IntentContext
+import com.xemantic.annie.Metacognition
 import com.xemantic.annie.Phenomenon
 import com.xemantic.annie.ScriptExecutor
 import com.xemantic.annie.computer.ComputerProvider
@@ -36,7 +36,7 @@ import java.util.concurrent.ConcurrentHashMap
  * The computers started for a tree of cogitations, and the REPLs opened on them, see [Computer]:
  * the executor of every intent of the tree, executing it in the REPL it names, by default the one of its cogitation,
  * see [Phenomenon.Intent.repl], one intent at a time in each REPL,
- * as its declarations, and its `agency`, belong to the intent it executes.
+ * as its declarations, and its `agency` and `metacognition`, belong to the intent it executes.
  * Each name of a REPL names a single one in the tree, on the computer it was first given to,
  * the first REPL of a computer started, see [start], or else the computer of the cogitation of the first intent naming it.
  *
@@ -101,15 +101,19 @@ internal class Computers(
     // the edits are applied by the computer, to its files
     override suspend fun execute(
         intent: Phenomenon.Intent,
-        agency: Agency
+        metacognition: Metacognition,
+        usedSkills: Set<String>,
+        skills: List<String>
     ): ExecutedIntent {
-        val cogitation = agency.cogitation()
+        val cogitation = metacognition.cogitation()
         val name = intent.repl ?: cogitation.repl
         val own = started[cogitation.computer.id] ?: return notRunning(cogitation.computer)
         val open = hosts.computeIfAbsent(name) { own }.repl(name)
         val context = object : IntentContext {
+            override val skills = skills
+            override val usedSkills = usedSkills
             override suspend fun cogitation() = cogitation
-            override suspend fun ancestorCogitations() = agency.ancestorCogitations()
+            override suspend fun ancestorCogitations() = metacognition.ancestorCogitations()
             override suspend fun content(ref: String) = contents.content(ref)
         }
         return open.mutex.withLock { open.repl.execute(intent, context) }
@@ -118,8 +122,10 @@ internal class Computers(
     // the script of an intent of no edits, as the edits are applied by the computer
     override suspend fun executeScript(
         intent: Phenomenon.Intent,
-        agency: Agency
-    ): ExecutedIntent = execute(intent.copy(edits = emptyList()), agency)
+        metacognition: Metacognition,
+        usedSkills: Set<String>,
+        skills: List<String>
+    ): ExecutedIntent = execute(intent.copy(edits = emptyList()), metacognition, usedSkills, skills)
 
     private fun notRunning(computer: Computer) = ExecutedIntent(listOf(Phenomenon.Impediment(
         "The computer ${computer.id} of the cogitation is not running, " +

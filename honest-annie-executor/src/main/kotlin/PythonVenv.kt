@@ -33,7 +33,7 @@ val jepVersion: String = Properties().apply {
 }.getProperty("jep.version")
 
 /**
- * The Python of the intents, see [com.xemantic.annie.Agency.python], embedded through Jep,
+ * The Python of the intents, see [com.xemantic.annie.Python], embedded through Jep,
  * needs the `jep` package of the version of the library installed in its Python environment.
  *
  * Unless `VIRTUAL_ENV` tells the virtual environment to use, e.g. the one of the build,
@@ -83,7 +83,7 @@ fun preparePythonVenv(directory: Path, basePython: String, jepVersion: String): 
         val created = runOrNull(listOf(basePython, "-m", "venv", directory.toString()), timeout = 2)
         check(created?.succeeded == true) {
             "Cannot create the Python virtual environment $directory with $basePython" +
-                (created?.let { ": ${it.error.ifBlank { it.output }.takeLast(1000).trim()}" } ?: ", which cannot be run") +
+                (created?.let { ": ${it.stderr.ifBlank { it.stdout }.takeLast(1000).trim()}" } ?: ", which cannot be run") +
                 "\nSet ANNIE_PYTHON to a Python 3 executable having the venv module, or $manually"
         }
         return preparePythonVenv(directory, basePython, jepVersion)
@@ -91,14 +91,14 @@ fun preparePythonVenv(directory: Path, basePython: String, jepVersion: String): 
     val installed = runOrNull(
         listOf(python.toString(), "-c", "import importlib.metadata as m; print(m.version('jep'))"), timeout = 1
     )
-    if (installed?.succeeded == true && installed.output.trim() == jepVersion) return python
+    if (installed?.succeeded == true && installed.stdout.trim() == jepVersion) return python
     val installation = runOrNull(
         listOf(python.toString(), "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "jep==$jepVersion"),
         timeout = 15
     )
     check(installation?.succeeded == true) {
         "Cannot install jep $jepVersion into the Python virtual environment $directory" +
-            (installation?.let { ": ${it.error.ifBlank { it.output }.takeLast(2000).trim()}" } ?: "") +
+            (installation?.let { ": ${it.stderr.ifBlank { it.stdout }.takeLast(2000).trim()}" } ?: "") +
             "\nWhen no wheel of jep matches the Python, jep is built from its source, " +
             "needing a C compiler, and a JDK, found through JAVA_HOME " +
             (System.getenv("JAVA_HOME")?.let { "($it)" } ?: "(not set)") +

@@ -23,7 +23,7 @@ import com.xemantic.annie.Cogitation
 import com.xemantic.annie.Enunciation
 import com.xemantic.annie.Phenomenon
 
-// Kept out of Harness.kt, so that they are not pasted into the constitutions, see `generateConstitution`.
+// Kept out of Harness.kt, so that they are not pasted into the document of the harness skill, see `generateConstitution`.
 
 /** This cogitation followed by the [enunciation]. */
 operator fun Cogitation.plus(enunciation: Enunciation): Cogitation = copy(

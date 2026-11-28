@@ -13,9 +13,11 @@ dependencies {
     api(libs.xemantic.kotlin.introspection)
     implementation(libs.xemantic.kotlin.script)
     implementation(libs.xemantic.kotlin.script.python)
-    // not used by the executor itself, but by the scripts of cognizers, see the constitution
+    // the http client of the scripts of cognizers, see the HTTP section of the constitution
+    implementation(libs.ktor.client.core)
     implementation(libs.ktor.client.cio)
     implementation(libs.ktor.client.content.negotiation)
+    implementation(libs.ktor.serialization.kotlinx.json)
 
     testImplementation(libs.kotlin.test)
     testImplementation(libs.kotlinx.coroutines.test)

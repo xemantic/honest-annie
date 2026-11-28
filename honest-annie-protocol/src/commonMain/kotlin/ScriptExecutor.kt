@@ -27,10 +27,10 @@ import kotlinx.serialization.Serializable
  * what an intent declares, e.g. a `val`, a function or a class, stays visible to the intents executed after it.
  * The session is released when the executor is closed, e.g. once its cogitation rests.
  *
- * What an intent does on a computer, e.g. executing a process, it does on the computer of the executor,
+ * What an intent does, e.g. executing a process, it does on the computer of the executor,
  * through the agency the executor provides it with, so that the executor can be a process of its own,
- * while what it does within its cogitation, e.g. telling it, it does through the given agency,
- * the cogitations it invokes, and what it enunciates, being kept by the executor, see [ExecutedIntent].
+ * the cogitations it invokes, and what it enunciates, being kept by the executor, see [ExecutedIntent],
+ * while what it perceives of its cogitation, it perceives through the given metacognition.
  */
 interface ScriptExecutor : AutoCloseable {
     /**
@@ -38,22 +38,27 @@ interface ScriptExecutor : AutoCloseable {
      */
     suspend fun execute(
         script: String,
-        agency: Agency
-    ): ExecutedIntent = execute(Phenomenon.Intent(script = script), agency)
+        metacognition: Metacognition,
+        usedSkills: Set<String> = emptySet(),
+        skills: List<String> = usedSkills.toList()
+    ): ExecutedIntent = execute(Phenomenon.Intent(script = script), metacognition, usedSkills, skills)
 
     /**
-     * Executes the [intent] expressed in the [Agency.cogitation] of the [agency]:
+     * Executes the [intent] expressed in the [Metacognition.cogitation] of the [metacognition]:
      * its edits applied first, all of them or none, see [Phenomenon.Intent.edits],
      * then its script, unless an edit failed, or the script is blank, in the [Phenomenon.Intent.language] of the intent.
      *
-     * A Kotlin script is executed given the [agency] of the current step of the harness,
-     * provided to the script as `agency`, except for what the script invokes, see [ExecutedIntent.invoked],
-     * and what it enunciates, see [ExecutedIntent.output], neither of them part of its result.
-     * A Python or bash script acts through no agency, so that its result is all of it.
+     * A Kotlin script is executed given the agency of the executor, provided as `agency`,
+     * what the script invokes, see [ExecutedIntent.invoked], what it enunciates, see [ExecutedIntent.output],
+     * and the skills it uses, see [ExecutedIntent.skills], some of the [skills] its cogitation can use, being part of neither its result,
+     * and given what the [usedSkills] of its cogitation provide, e.g. the [metacognition] of the current step of the harness as `metacognition`,
+     * declared to the session once a cogitation used them, and refused to the scripts of a cogitation which did not, e.g. sharing the session.
+     * A Python script is executed by the Python of the `python` skill, refused when not used,
+     * and a bash script as a process, neither acting through the agency, so that its result is all of it.
      *
      * @return the [ExecutedIntent.result]: the report of the edits, if any, as a [Phenomenon.Text] telling where each one was applied,
      * followed by the result of the script:
-     * of a Kotlin script, what the Python of the intents printed, see [Agency.python], if anything, as a [Phenomenon.Text],
+     * of a Kotlin script, what the Python of the intents printed, see [Python], if anything, as a [Phenomenon.Text],
      * followed by the value of the script as a [Phenomenon.Text] of its `toString()` in plain text,
      * unless it is `Unit`, `null`, or a collection of nothing but `Unit`, e.g. of invocations,
      * or [Phenomenon.Data] of a `ByteArray`, e.g. an image the cognizer sees, or a phenomenon of the cogitation as is,
@@ -67,14 +72,16 @@ interface ScriptExecutor : AutoCloseable {
      */
     suspend fun execute(
         intent: Phenomenon.Intent,
-        agency: Agency
+        metacognition: Metacognition,
+        usedSkills: Set<String> = emptySet(),
+        skills: List<String> = usedSkills.toList()
     ): ExecutedIntent {
         val edited: Pair<Phenomenon.Text, ByteArray>? = if (intent.edits.isEmpty()) null else try {
             textOf(applyEdits(intent.edits), "text/plain")
         } catch (e: Exception) {
             return ExecutedIntent(listOf(Phenomenon.Impediment("${e.message}\nNo file was changed, and the script was not executed.")))
         }
-        val executed = if (intent.script.isBlank()) ExecutedIntent(emptyList()) else executeScript(intent, agency)
+        val executed = if (intent.script.isBlank()) ExecutedIntent(emptyList()) else executeScript(intent, metacognition, usedSkills, skills)
         return executed.copy(
             result = listOfNotNull(edited?.first) + executed.result,
             contents = listOfNotNull(edited).associate { (text, content) -> text.ref to content } + executed.contents
@@ -87,7 +94,9 @@ interface ScriptExecutor : AutoCloseable {
      */
     suspend fun executeScript(
         intent: Phenomenon.Intent,
-        agency: Agency
+        metacognition: Metacognition,
+        usedSkills: Set<String>,
+        skills: List<String>
     ): ExecutedIntent
 
     /** Releases the session of the intents, closing it again having no effect. */
@@ -99,13 +108,15 @@ interface ScriptExecutor : AutoCloseable {
  * its [output], what its script enunciated through the agency, e.g. by [Agency.enunciate],
  * to be enunciated by the harness as the output of the cogitation,
  * the cogitations it [invoked], in their order, see [Agency.invoke], to be unfolded by the host,
- * and the [contents] of the texts and data it created, by their refs, to be kept by the host, see [Contents.keepAll].
+ * the [contents] of the texts and data it created, by their refs, to be kept by the host, see [Contents.keepAll],
+ * and the names of the [skills] it used, in their order, see [Agency.use], whose documents the harness responds with.
  */
 data class ExecutedIntent(
     val result: List<Phenomenon>,
     val output: List<Phenomenon> = emptyList(),
     val invoked: List<Invocation> = emptyList(),
-    val contents: Map<String, ByteArray> = emptyMap()
+    val contents: Map<String, ByteArray> = emptyMap(),
+    val skills: List<String> = emptyList()
 )
 
 /**
@@ -118,6 +129,8 @@ data class ExecutedIntent(
  * @property repl the name of the REPL the invoked cogitation runs in, `null` when it is the one of its invoker,
  * the first one of the [computer] when a new one is started.
  * @property independent whether the invoked cogitation perceives no invoker, see [Agency.invoke].
+ * @property skills the names of the skills the invoked cogitation can use, `null` when they are the ones of its invoker.
+ * @property use the names of the skills the invoked cogitation uses from the start, among the ones it can use.
  */
 @Serializable
 data class Invocation(
@@ -126,7 +139,9 @@ data class Invocation(
     val constitution: String? = null,
     val computer: Computer? = null,
     val repl: String? = null,
-    val independent: Boolean = false
+    val independent: Boolean = false,
+    val skills: List<String>? = null,
+    val use: List<String> = emptyList()
 ) {
     override fun toString(): String = "Invocation(id=$id)"
 }

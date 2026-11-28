@@ -29,7 +29,7 @@ A recursive self-modifying harness for scientific research
 - This allows to control parallelism even in potentially infinite trees of branching cogitations
 - The cognitive ontology models the process in place of communication theory
 - A script can inspect its own cogitation, its depth, the cogitation of its invoker, and the API it compiles against
-- The code of the harness is constantly present in the context window
+- The code of the harness is available to the cognizer, by the `harness` skill
 - Annie can rewrite the system prompt of the cogitations it invokes
 - The script environment state is preserved across intents
 - Annie will work with any text model (not only LLMs)
@@ -39,7 +39,7 @@ A recursive self-modifying harness for scientific research
 
 ## Improvement hypothesis
 
-- "awareness" of own powers and limitations (metacognition), from the code of the harness present in the context window, and from scripts inspecting the cogitation
+- "awareness" of own powers and limitations (metacognition), from the code of the harness, told by the `harness` skill, and from scripts inspecting the cogitation
 - optimized recursive task splitting decisions
 - reduced token use (already observed 3x reduction in certain task)
 - reduced multitask inference (no file outputting while JSON escaping)
@@ -132,7 +132,10 @@ and a writeup.
 ## Modules
 
 - [honest-annie-api](honest-annie-api): the API pasted into the constitutions:
-  the `Agency` of the scripts of intents and the cogitation, see [Api.kt](honest-annie-api/src/commonMain/kotlin/Api.kt),
+  the `Agency` of the scripts of intents, see [Agency.kt](honest-annie-api/src/commonMain/kotlin/Agency.kt),
+  their `Python`, see [Python.kt](honest-annie-api/src/commonMain/kotlin/Python.kt),
+  the building of their texts, see [Text.kt](honest-annie-api/src/commonMain/kotlin/Text.kt),
+  their `Metacognition`, perceiving the cogitation, and the cogitation itself, see [Metacognition.kt](honest-annie-api/src/commonMain/kotlin/Metacognition.kt),
   and the navigation of JSON, see [Json.kt](honest-annie-api/src/commonMain/kotlin/Json.kt).
 - [honest-annie-protocol](honest-annie-protocol): what the harness and the executor share beyond the API:
   the protocol between them, see [Protocol.kt](honest-annie-protocol/src/commonMain/kotlin/Protocol.kt),
@@ -202,6 +205,13 @@ When `ANNIE_PARALLELISM` is set, at most that many of them step at a time, e.g. 
 the others waiting in the queue.
 `ANNIE_COMPUTER_TYPES` lists, separated by commas, the types of computers a cogitation may start for the ones it invokes,
 `default` when not set, told to the model in the constitution, the root cogitation running on a computer of the first one.
+`ANNIE_SKILLS` lists, separated by commas, the skills the root cogitation can use, e.g. `metacognition,python`, every skill when not set:
+`harness`, `http`, `metacognition` and `python`, documented in [skills](honest-annie-api/src/commonMain/skills), and in [harness.md](honest-annie-harness/src/main/skills/harness.md) for the source of the harness.
+The constitution lists them, and a script uses them by `agency.use`, e.g. `agency.use("metacognition", "python")`, perceiving their documents,
+what it provides, e.g. `http`, being declared for the next intents of the cogitation.
+A cogitation invokes others with all of its skills, or some of them, by the `skills` of `agency.invoke`,
+and with the ones they use from the start, by its `use`, e.g. `use = listOf("metacognition")`, their documents told in their constitution,
+e.g. to deny the cogitations of an eval HTTP requests through `http`, which is no isolation from the network, as a process still reaches it.
 For the time being every computer, whatever its type, is the one honest-annie runs on,
 each started computer only getting REPLs of its own.
 An inference calling no tool answers with its text, which rests the cogitation.

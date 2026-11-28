@@ -107,8 +107,31 @@ class ExecutorServerTest {
         contents = texts.associate { textOf(it, "text/plain").let { (text, content) -> text.ref to content } }
     )
 
-    private fun execute(id: String, script: String, session: String = "session-1", edits: List<Edit> = emptyList()) =
-        ExecutorRequest.Execute(id = id, session = session, intent = Phenomenon.Intent(edits = edits, script = script))
+    // the cogitation uses metacognition, as the intents of these tests recall it
+    private fun execute(
+        id: String,
+        script: String,
+        session: String = "session-1",
+        edits: List<Edit> = emptyList(),
+        usedSkills: Set<String> = setOf("metacognition"),
+        skills: List<String> = usedSkills.toList()
+    ) = ExecutorRequest.Execute(
+        id = id,
+        session = session,
+        intent = Phenomenon.Intent(edits = edits, script = script),
+        skills = skills,
+        usedSkills = usedSkills
+    )
+
+    @Test
+    fun `should respond with the skills the intent used`() = serving {
+        // when
+        send(execute("request-1", "agency.use(\"http\")", usedSkills = emptySet(), skills = listOf("http")))
+        val response = receive() as ExecutorResponse.Executed
+
+        // then
+        assert(response.skills == listOf("http") && response.result.isEmpty())
+    }
 
     @Test
     fun `should respond with the result of the intent and what it enunciated`() = serving {
@@ -118,7 +141,7 @@ class ExecutorServerTest {
             agency.enunciate(byteArrayOf(4, 2), "image/png")
             agency.impede("stuck")
             agency.invoke("Count", "Be brief")
-            "${agency.cogitation().depth} ${agency.cogitation().constitution}"
+            "${metacognition.cogitation().depth} ${metacognition.cogitation().constitution}"
         """.trimIndent()))
         val response = receive() as ExecutorResponse.Executed
 
@@ -141,7 +164,7 @@ class ExecutorServerTest {
         val unasked = receive()
         val unaskedRecalls = recalls.toList()
         send(execute("request-2", $$"""
-            "${agency.cogitation().depth} ${agency.cogitation().constitution} ${agency.ancestorCogitations().map { it.depth }} ${agency.ancestorCogitations().map { it.constitution }}"
+            "${metacognition.cogitation().depth} ${metacognition.cogitation().constitution} ${metacognition.ancestorCogitations().map { it.depth }} ${metacognition.ancestorCogitations().map { it.constitution }}"
         """.trimIndent()))
         val asked = receive()
 
@@ -156,10 +179,10 @@ class ExecutorServerTest {
     @Test
     fun `should load the content of a phenomenon only when the intent reads it`() = serving {
         // when
-        send(execute("request-1", "agency.cogitation().enunciations[0].phenomena[0]"))
+        send(execute("request-1", "metacognition.cogitation().enunciations[0].phenomena[0]"))
         val unread = receive()
         val unreadLoads = loads.toList()
-        send(execute("request-2", "agency.readText(agency.cogitation().enunciations[0].phenomena[0], 2..2)"))
+        send(execute("request-2", "metacognition.readText(metacognition.cogitation().enunciations[0].phenomena[0], 2..2)"))
         val read = receive()
 
         // then
@@ -172,7 +195,7 @@ class ExecutorServerTest {
     @Test
     fun `should fail the intent reading a content the harness does not keep`() = serving {
         // when
-        send(execute("request-1", """agency.readText(Phenomenon.Text(ref = "sha256:00", length = 1, lines = 1))"""))
+        send(execute("request-1", """metacognition.readText(Phenomenon.Text(ref = "sha256:00", length = 1, lines = 1))"""))
         val response = receive() as ExecutorResponse.Executed
 
         // then

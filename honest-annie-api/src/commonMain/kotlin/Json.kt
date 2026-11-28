@@ -21,7 +21,7 @@ package com.xemantic.annie
 import kotlinx.serialization.json.JsonElement
 
 /*
- * Navigating JSON of an unknown shape, received e.g. with `agency.http.get(url).body<JsonElement>()`,
+ * Navigating JSON of an unknown shape, received e.g. with `http.get(url).body<JsonElement>()`,
  * as in JavaScript or Python, e.g. `gene["Transcript"][0]["Translation"]["id"].string`.
  * Each one fails on JSON of another kind, or on an absent key or index, telling what there is instead.
  */

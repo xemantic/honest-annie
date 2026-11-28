@@ -18,7 +18,7 @@
 
 package com.xemantic.annie
 
-// The implementation of the API declared in Api.kt, kept out of the constitutions.
+// The implementation of the text building declared in Text.kt, kept out of the constitutions.
 
 context(appendable: Appendable)
 actual operator fun CharSequence?.unaryPlus(): Appending {

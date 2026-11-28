@@ -61,24 +61,35 @@ tasks.named<JavaExec>("run") {
     doFirst { (this as JavaExec).environment("VIRTUAL_ENV", virtualEnv) }
 }
 
-// Fills the constitution templates with the API, JSON and harness sources, as resources,
+// Fills the constitution and skill templates with the sources of the API, of the agency and the text building,
+// and of the skills, Python, the metacognition, JSON and the harness, as resources,
 // the API without its implementation, being of expect declarations, whose actual ones the constitutions omit:
-// constitution.md, the default one, and constitutions/<family>.md, the ones of model families, see Constitution.kt.
+// constitution.md, the default one, constitutions/<family>.md, the ones of model families, see Constitution.kt,
+// and skills/<name>.md, the documents of the core skills, kept next to the sources they paste, in the API, or in the harness for the harness skill,
+// listed by skills/index, see Skills.kt.
 val generateConstitution = tasks.register("generateConstitution") {
     group = "annie"
-    description = "Generates the constitution resources from their templates and the API, JSON and harness sources"
+    description = "Generates the constitution and skill resources from their templates and the API, skill and harness sources"
     val default = layout.projectDirectory.file("src/main/constitution.md")
     val families = layout.projectDirectory.dir("src/main/constitutions")
     val apiSourceDir = rootProject.layout.projectDirectory.dir("honest-annie-api/src/commonMain/kotlin")
+    val skills = listOf(
+        rootProject.layout.projectDirectory.dir("honest-annie-api/src/commonMain/skills"),
+        layout.projectDirectory.dir("src/main/skills")
+    )
+    // the sources of each placeholder, the ones after the first appended without their package
     val sources = mapOf(
-        "api" to apiSourceDir.file("Api.kt"),
-        "json" to apiSourceDir.file("Json.kt"),
-        "harness" to layout.projectDirectory.file("src/main/kotlin/Harness.kt")
+        "api" to listOf(apiSourceDir.file("Agency.kt"), apiSourceDir.file("Text.kt")),
+        "python" to listOf(apiSourceDir.file("Python.kt")),
+        "metacognition" to listOf(apiSourceDir.file("Metacognition.kt")),
+        "json" to listOf(apiSourceDir.file("Json.kt")),
+        "harness" to listOf(layout.projectDirectory.file("src/main/kotlin/Harness.kt"))
     )
     val outputDir = layout.buildDirectory.dir("generated/constitution/resources")
     inputs.file(default)
     inputs.dir(families)
-    inputs.files(sources.values)
+    skills.forEach { inputs.dir(it) }
+    inputs.files(sources.values.flatten())
     outputs.dir(outputDir)
     doLast {
         val licenseHeader = Regex("""\A\s*/\*.*?\*/\s*""", RegexOption.DOT_MATCHES_ALL)
@@ -89,15 +100,29 @@ val generateConstitution = tasks.register("generateConstitution") {
         )
         // the API is shown by its declarations, implemented by the actual ones of the implMain of the api
         val expect = Regex("""^expect """, RegexOption.MULTILINE)
+        val packageDeclaration = Regex("""\A\s*package [\w.]+\s*""")
         val output = outputDir.get().asFile
         output.deleteRecursively()
+        val skillFiles = skills.flatMap { dir -> dir.asFile.listFiles { file -> file.extension == "md" }!!.toList() }.sortedBy { it.name }
+        check(skillFiles.map { it.name }.distinct().size == skillFiles.size) { "Skills of the same name: $skillFiles" }
         val templates = mapOf("constitution.md" to default.asFile) +
-                families.asFile.listFiles { file -> file.extension == "md" }!!.associateBy { "constitutions/${it.name}" }
+                families.asFile.listFiles { file -> file.extension == "md" }!!.associateBy { "constitutions/${it.name}" } +
+                skillFiles.associateBy { "skills/${it.name}" }
+        // each source pasted somewhere, so that a misspelled placeholder fails the build
+        sources.keys.forEach { name ->
+            check(templates.values.any { "{{$name}}" in it.readText() }) { "No template has {{$name}}" }
+        }
+        output.resolve("skills").mkdirs()
+        output.resolve("skills/index").writeText(skillFiles.joinToString("") { "${it.nameWithoutExtension}\n" })
         templates.forEach { (path, template) ->
-            val constitution = sources.entries.fold(template.readText()) { text, (name, file) ->
+            val constitution = sources.entries.fold(template.readText()) { text, (name, files) ->
                 val placeholder = "{{$name}}"
-                check(placeholder in text) { "No $placeholder in $template" }
-                text.replace(placeholder, file.asFile.readText().replaceFirst(licenseHeader, "").replace(serialization, "").replace(expect, "").trimEnd())
+                if (placeholder !in text) return@fold text
+                text.replace(placeholder, files.mapIndexed { index, file ->
+                    val source = file.asFile.readText().replaceFirst(licenseHeader, "")
+                    (if (index == 0) source else source.replaceFirst(packageDeclaration, ""))
+                        .replace(serialization, "").replace(expect, "").trimEnd()
+                }.joinToString("\n\n"))
             }
             output.resolve(path).apply { parentFile.mkdirs() }.writeText(constitution)
         }

@@ -19,11 +19,11 @@
 package com.xemantic.annie.harness
 
 import com.xemantic.annie.Actant
-import com.xemantic.annie.Agency
 import com.xemantic.annie.Cogitation
 import com.xemantic.annie.Contents
 import com.xemantic.annie.Enunciation
 import com.xemantic.annie.Inference
+import com.xemantic.annie.Metacognition
 import com.xemantic.annie.Phenomenon
 import com.xemantic.annie.ScriptExecutor
 import com.xemantic.annie.keepAll
@@ -37,9 +37,10 @@ import com.xemantic.annie.text
 // Each intent is executed as a Kotlin script in the session of the intents of the cogitation, stateful like a Kotlin notebook,
 // so that its declarations stay visible to the next intents. Its body suspends, calling suspend functions directly,
 // and the value of its last expression is its result. `agency` is provided: the Agency within the
-// cogitation, whose `cogitation()` includes the enunciation carrying the intent, invoking new cogitations,
-// enunciating its output and resolving the Kotlin API.
-// An intent of the `language` python is executed by the Python of the intents, see `Agency.python`, and one of bash as a process,
+// cogitation, invoking new cogitations, enunciating its output, using skills, acting on the computer and resolving the Kotlin API.
+// What a skill provides, e.g. `http`, is provided too, once the cogitation used the skill, see `Cogitation.usedSkills`,
+// a skill it can use, see `Cogitation.skills`, the result of the intent using it ending with the document of the skill.
+// An intent of the `language` python is executed by the Python of the `python` skill, once used, and one of bash as a process,
 // neither of them through `agency`, their result being what they printed, and the value of the last line of Python,
 // or the exit code of bash. The `timeout` of an intent cancels its script.
 //
@@ -54,7 +55,7 @@ import com.xemantic.annie.text
 // The cogitations it invoked are unfolded by the host, each one from its prompt, the current one awaiting their outcomes,
 // enunciated in it after the response to the intent, once all of them rest, in the order they were invoked.
 // The cogitation rests, until another interaction progresses it, when the intent is not responded:
-// when it enunciated output, invoking nothing and not failing, its value being ignored.
+// when it enunciated output, invoking nothing, using no skill and not failing, its value being ignored.
 // An intent with an empty result, enunciating and invoking nothing, is responded with a text telling that nothing of it is perceived,
 // e.g. what it printed, instead of resting the cogitation with no output.
 // Each response ends with what the cogitation spent so far, its inferences and their tokens,
@@ -73,20 +74,21 @@ import com.xemantic.annie.harness.cognizer.Cognizer
 import kotlin.time.Clock
 
 /**
- * Unfolds the cogitation of the [agency] by a single step, see [Cogitation]:
+ * Unfolds the cogitation of the [metacognition] by a single step, see [Cogitation]:
  * an inference of the [cognizer], and the intent it expresses, executed by the [executor],
- * the content of the texts and data being kept by the [contents],
+ * the content of the texts and data being kept by the [contents], the documents of the [skills] loaded by it,
  * telling what the whole tree may still spend, by the [allowance] its host gives, once little is left.
- * This source is part of every constitution, see `generateConstitution`, so that the cognizer knows how it is unfolded.
+ * This source is the document of the harness skill, see `generateConstitution`, so that the cognizer can know how it is unfolded.
  */
 internal suspend fun unfold(
     cognizer: Cognizer,
     executor: ScriptExecutor,
-    agency: Agency,
+    metacognition: Metacognition,
     contents: Contents,
+    skills: List<Skill>,
     allowance: () -> Allowance
 ): Cogitation {
-    val cogitation = agency.cogitation()
+    val cogitation = metacognition.cogitation()
     val computer = Actant(type = Actant.Type.COMPUTER, name = "user's computer")
     val nothingPerceived = contents.text(
         "The intent evaluated to nothing, and enunciated nothing, so that nothing of it is perceived, " +
@@ -141,9 +143,12 @@ internal suspend fun unfold(
         }
     } else {
         val initiated = Clock.System.now()
-        val (executedResult, executedOutput, invoked, created) = executor.execute(intent, object : Agency by agency {
-            override suspend fun cogitation() = inferred
-        })
+        val (executedResult, executedOutput, invoked, created, requested) = executor.execute(
+            intent,
+            object : Metacognition by metacognition { override suspend fun cogitation() = inferred },
+            cogitation.usedSkills.toSet(),
+            cogitation.skills
+        )
         val executed = Clock.System.now()
         contents.keepAll(created)
         fun kept(phenomena: List<Phenomenon>) = phenomena.map { phenomenon ->
@@ -151,7 +156,19 @@ internal suspend fun unfold(
             if (ref == null || contents.content(ref) != null) phenomenon
             else Phenomenon.Impediment("No content of $ref is kept: a script returns a text or data of a cogitation, never one made up")
         }
-        val result = kept(executedResult)
+        // the skills the intent used, responded with their documents, see Agency.use
+        val used = mutableListOf<String>()
+        val documents = requested.distinct().map { name ->
+            val skill = skills.find { it.name == name }
+            when {
+                name !in cogitation.skills || skill == null -> Phenomenon.Impediment(
+                    "No skill $name can be used by this cogitation, only: ${cogitation.skills.joinToString().ifEmpty { "none" }}"
+                )
+                name in cogitation.usedSkills -> contents.text("The skill $name is already used.", "text/plain")
+                else -> contents.text(skill.document).also { used += name }
+            }
+        }
+        val result = kept(executedResult) + documents
         val output = kept(executedOutput)
         val enunciated = if (output.isEmpty()) inferred else inferred + Enunciation(
             actant = Actant.SELF,
@@ -159,8 +176,8 @@ internal suspend fun unfold(
             finalized = executed,
             phenomena = output
         )
-        val rests = output.isNotEmpty() && invoked.isEmpty() && result.none { it is Phenomenon.Impediment }
-        if (rests) {
+        val rests = output.isNotEmpty() && invoked.isEmpty() && requested.isEmpty() && result.none { it is Phenomenon.Impediment }
+        val unfolded = if (rests) {
             enunciated
         } else {
             enunciated + Enunciation(
@@ -171,6 +188,7 @@ internal suspend fun unfold(
                 phenomena = result.ifEmpty { if (invoked.isEmpty()) listOf(nothingPerceived) else emptyList() } + spent(inferred)
             )
         }
+        unfolded.copy(usedSkills = unfolded.usedSkills + used)
     }
 }
 
