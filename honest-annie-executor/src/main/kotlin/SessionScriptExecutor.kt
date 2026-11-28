@@ -20,6 +20,7 @@ package com.xemantic.annie.executor
 
 import com.xemantic.annie.Agency
 import com.xemantic.annie.Cogitation
+import com.xemantic.annie.Constitution
 import com.xemantic.annie.InMemoryContents
 import com.xemantic.annie.Metacognition
 import com.xemantic.annie.ExecutedIntent
@@ -110,12 +111,14 @@ class SessionScriptExecutor(
         intent: Phenomenon.Intent,
         metacognition: Metacognition,
         usedSkills: Set<String>,
-        skills: List<String>
+        skills: List<String>,
+        constitution: Constitution?,
+        repl: String?
     ): ExecutedIntent {
         // what the intent creates, sent along its result, see ExecutedIntent.contents
         val contents = InMemoryContents()
         val executed = when (intent.language) {
-            Phenomenon.Intent.Language.KOTLIN -> kotlin(intent.script, intent.timeout, metacognition, usedSkills, skills, contents)
+            Phenomenon.Intent.Language.KOTLIN -> kotlin(intent.script, intent.timeout, metacognition, usedSkills, skills, constitution, repl, contents)
             Phenomenon.Intent.Language.PYTHON -> ExecutedIntent(
                 if ("python" !in usedSkills) listOf(Phenomenon.Impediment(notUsed("python")))
                 else python(intent.script, intent.timeout, contents)
@@ -131,9 +134,11 @@ class SessionScriptExecutor(
         metacognition: Metacognition,
         usedSkills: Set<String>,
         skills: List<String>,
+        constitution: Constitution?,
+        repl: String?,
         contents: InMemoryContents
     ): ExecutedIntent {
-        val collecting = ExecutorAgency(this, introspector, contents, skills, usedSkills)
+        val collecting = ExecutorAgency(this, introspector, contents, skills, usedSkills, constitution, repl)
         agency.current = collecting
         agency.currentMetacognition = metacognition
         agency.used = usedSkills
@@ -229,7 +234,7 @@ class SessionScriptExecutor(
      */
     private suspend fun bash(script: String, timeout: Duration, contents: InMemoryContents): List<Phenomenon> {
         val execution = runInterruptible {
-            executeProcess(listOf("bash", "-c", script), timeout = timeout, maxOutputLength = MAX_PROCESS_OUTPUT_LENGTH)
+            executeProcess(listOf("bash", "-c", script), timeout = timeout, maxOutputSize = MAX_PROCESS_OUTPUT_SIZE)
         }
         val text = listOfNotNull(
             execution.stdout.trimEnd().ifEmpty { null },
@@ -365,11 +370,11 @@ private fun String.digest(advice: String): String {
 private const val MAX_RESULT_LENGTH = 1_000_000
 
 /**
- * How many characters of each output of a process, of [Agency.execute] or of a bash script, are kept,
+ * How many bytes of each output of a process, of [Agency.execute] or of a bash script, are kept,
  * only so that a runaway process does not exhaust the memory of the executor:
  * how much of it the model perceives is up to the cognizer.
  */
-private const val MAX_PROCESS_OUTPUT_LENGTH = 10_000_000
+private const val MAX_PROCESS_OUTPUT_SIZE = 10_000_000
 
 /** The impediment of an intent cancelled once its [timeout] elapsed. */
 private fun timedOut(timeout: Duration): String =
@@ -449,8 +454,14 @@ private class ExecutorAgency(
     private val introspector: KotlinIntrospector,
     private val contents: InMemoryContents,
     override val skills: List<String>,
-    private val used: Set<String>
+    private val used: Set<String>,
+    private val toldConstitution: Constitution?,
+    private val toldRepl: String?
 ) : Agency {
+
+    override val constitution: Constitution get() = checkNotNull(toldConstitution) { "No constitution of the cogitation is told to the executor" }
+
+    override val repl: String get() = checkNotNull(toldRepl) { "No REPL of the cogitation is told to the executor" }
 
     @Volatile
     private var sealed = false
@@ -488,9 +499,9 @@ private class ExecutorAgency(
 
     override suspend fun invoke(
         prompt: String,
-        constitution: String?,
+        constitution: Constitution,
         computer: String?,
-        repl: String?,
+        repl: String,
         independent: Boolean,
         skills: List<String>,
         use: List<String>
@@ -498,7 +509,7 @@ private class ExecutorAgency(
         checkNotSealed()
         // the host refuses them too, as it knows the skills of the cogitation
         checkCanUse(skills + use)
-        invoked += invocation(prompt, constitution, computer, repl, independent, skills, use)
+        invoked += invocation(prompt, constitution, toldConstitution, computer, repl, toldRepl, independent, skills, use)
     }
 
     // refused once sealed, as the output of the intent is already returned to the harness
@@ -525,14 +536,14 @@ private class ExecutorAgency(
 
     override suspend fun execute(
         command: List<String>,
-        input: String?,
+        stdin: ByteArray?,
         directory: String?,
         environment: Map<String, String>,
         timeout: Duration
     ): Execution {
         checkNotSealed()
         // the thread of the session is not interrupted as the intent is cancelled, so that the process is destroyed by interrupting it here
-        return runInterruptible { executeProcess(command, input, directory, environment, timeout, MAX_PROCESS_OUTPUT_LENGTH) }
+        return runInterruptible { executeProcess(command, stdin, directory, environment, timeout, MAX_PROCESS_OUTPUT_SIZE) }
     }
 
     override suspend fun read(path: String, vararg lines: IntRange): String =
@@ -575,6 +586,10 @@ internal class SwitchedAgency(
         return value
     }
 
+    override val constitution: Constitution get() = current.constitution
+
+    override val repl: String get() = current.repl
+
     override val skills: List<String> get() = current.skills
 
     override val usedSkills: List<String> get() = current.usedSkills
@@ -589,9 +604,9 @@ internal class SwitchedAgency(
 
     override suspend fun invoke(
         prompt: String,
-        constitution: String?,
+        constitution: Constitution,
         computer: String?,
-        repl: String?,
+        repl: String,
         independent: Boolean,
         skills: List<String>,
         use: List<String>
@@ -611,11 +626,11 @@ internal class SwitchedAgency(
 
     override suspend fun execute(
         command: List<String>,
-        input: String?,
+        stdin: ByteArray?,
         directory: String?,
         environment: Map<String, String>,
         timeout: Duration
-    ) = current.execute(command, input, directory, environment, timeout)
+    ) = current.execute(command, stdin, directory, environment, timeout)
 
     override suspend fun read(path: String, vararg lines: IntRange) = current.read(path, *lines)
 

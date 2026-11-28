@@ -19,6 +19,7 @@
 package com.xemantic.annie.executor
 
 import com.xemantic.annie.Cogitation
+import com.xemantic.annie.Constitution
 import com.xemantic.annie.ExecutedIntent
 import com.xemantic.annie.ExecutorRequest
 import com.xemantic.annie.ExecutorResponse
@@ -74,6 +75,7 @@ class ExecutorServer(
         val sessions = HashMap<String, Session>()
         val executions = ConcurrentHashMap<String, Job>()
         val recalls = ConcurrentHashMap<String, CompletableDeferred<List<Cogitation>>>()
+        val constitutionRecalls = ConcurrentHashMap<String, CompletableDeferred<List<Constitution>>>()
         val loads = ConcurrentHashMap<String, CompletableDeferred<ByteArray?>>()
         val lock = Any()
         fun send(response: ExecutorResponse) {
@@ -83,6 +85,8 @@ class ExecutorServer(
         fun context(request: ExecutorRequest.Execute) = RecallingContext(
             skills = request.skills,
             usedSkills = request.usedSkills,
+            constitution = request.constitution,
+            repl = request.repl,
             recall = { ancestors ->
                 val recall = randomId()
                 val recalled = CompletableDeferred<List<Cogitation>>()
@@ -92,6 +96,17 @@ class ExecutorServer(
                     recalled.await()
                 } finally {
                     recalls.remove(recall)
+                }
+            },
+            recallConstitutions = { model ->
+                val recall = randomId()
+                val recalled = CompletableDeferred<List<Constitution>>()
+                constitutionRecalls[recall] = recalled
+                try {
+                    send(ExecutorResponse.RecallConstitutions(request.id, recall, model))
+                    recalled.await()
+                } finally {
+                    constitutionRecalls.remove(recall)
                 }
             },
             load = { ref ->
@@ -138,6 +153,7 @@ class ExecutorServer(
                         execution.start()
                     }
                     is ExecutorRequest.Recalled -> recalls[request.recall]?.complete(request.cogitations)
+                    is ExecutorRequest.RecalledConstitutions -> constitutionRecalls[request.recall]?.complete(request.constitutions)
                     is ExecutorRequest.Loaded -> loads[request.load]?.complete(request.content)
                     is ExecutorRequest.Cancel -> executions[request.id]?.cancel()
                     is ExecutorRequest.Close -> sessions.remove(request.session)?.executor?.close()
@@ -163,12 +179,16 @@ class ExecutorServer(
 /**
  * The [IntentContext] of an intent executed for a harness of another process, recalling the cogitations from it,
  * the cogitation of the intent only once, as it is the same for the whole intent, see [Metacognition.cogitation],
- * and loading the content of their phenomena from it, each time it is read, as the executor keeps none.
+ * and loading the content of their phenomena from it, each time it is read, as the executor keeps none,
+ * and so the constitutions it keeps.
  */
 internal class RecallingContext(
     override val skills: List<String>,
     override val usedSkills: Set<String>,
+    override val constitution: Constitution?,
+    override val repl: String?,
     private val recall: suspend (ancestors: Boolean) -> List<Cogitation>,
+    private val recallConstitutions: suspend (model: String?) -> List<Constitution>,
     private val load: suspend (ref: String) -> ByteArray?
 ) : IntentContext {
 
@@ -182,6 +202,8 @@ internal class RecallingContext(
 
     override suspend fun ancestorCogitations(): List<Cogitation> = recall(true)
 
+    override suspend fun constitutions(model: String?): List<Constitution> = recallConstitutions(model)
+
     override suspend fun content(ref: String): ByteArray? = load(ref)
 
 }
@@ -192,7 +214,7 @@ internal class RecallingContext(
  * e.g. for a REPL of the process of the harness itself.
  */
 suspend fun ScriptExecutor.execute(intent: Phenomenon.Intent, context: IntentContext): ExecutedIntent =
-    execute(intent, ProtocolMetacognition(context), context.usedSkills, context.skills)
+    execute(intent, ProtocolMetacognition(context), context.usedSkills, context.skills, context.constitution, context.repl)
 
 /**
  * The metacognition of the harness of another process: what it tells of the cogitation is the [context] of the request,
@@ -205,6 +227,8 @@ internal class ProtocolMetacognition(
     override suspend fun cogitation(): Cogitation = context.cogitation()
 
     override suspend fun ancestorCogitations(): List<Cogitation> = context.ancestorCogitations()
+
+    override suspend fun constitutions(model: String?): List<Constitution> = context.constitutions(model)
 
     override suspend fun readText(phenomenon: Phenomenon, vararg lines: IntRange): String =
         phenomenon.textOf(content(phenomenon), lines.toList())

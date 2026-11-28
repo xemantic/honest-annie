@@ -22,13 +22,19 @@ import com.xemantic.annie.harness.content
 import com.xemantic.annie.harness.data
 import com.xemantic.annie.harness.monologue
 import com.xemantic.annie.harness.testContents
+import com.xemantic.annie.text
 import com.xemantic.annie.harness.text
 import com.xemantic.annie.Actant
 import com.xemantic.annie.Cogitation
+import com.xemantic.annie.Constitution
+import com.xemantic.annie.computer.RunningComputer
+import com.xemantic.annie.computer.ComputerProvider
+import com.xemantic.annie.Computer
 import com.xemantic.annie.Edit
 import com.xemantic.annie.Enunciation
 import com.xemantic.annie.Inference
 import com.xemantic.annie.Invocation
+import com.xemantic.annie.id
 import com.xemantic.annie.Phenomenon
 import com.xemantic.annie.harness.cognizer.Cognized
 import com.xemantic.annie.harness.annieSkills
@@ -37,6 +43,7 @@ import com.xemantic.annie.computer.local.InProcessComputerProvider
 import com.xemantic.annie.readText
 import com.xemantic.annie.responseId
 import com.xemantic.kotlin.test.assert
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.io.path.createTempDirectory
 import kotlin.io.path.exists
@@ -101,7 +108,7 @@ class HarnessTest {
         skills: List<String> = annieSkills.map { it.name },
         usedSkills: List<String> = listOf("metacognition")
     ) = Cogitation(
-        constitution = constitution,
+        constitution = Constitution(constitution, "test-model"),
         enunciations = listOf(Enunciation(
             actant = Actant(type = Actant.Type.HUMAN, name = "user"),
             phenomena = listOf(text("test"))
@@ -120,7 +127,7 @@ class HarnessTest {
 
         // then
         val http = annieSkills.single { it.name == "http" }
-        assert(cognizer.perceived.single().constitution == "Skills:\n- `http`: ${http.description}")
+        assert(cognizer.perceived.single().constitution.text == "Skills:\n- `http`: ${http.description}")
     }
 
     @Test
@@ -137,7 +144,8 @@ class HarnessTest {
         // then
         val using = cognizer.perceived[1]
         val document = annieSkills.single { it.name == "metacognition" }.document
-        assert(testContents.readText(using.enunciations.last().phenomena.first()) == document)
+        val skill = using.enunciations.last().phenomena.first() as Phenomenon.Skill
+        assert(skill.name == "metacognition" && testContents.readText(skill) == document)
         assert(using.usedSkills == listOf("metacognition"))
         assert(testContents.readText(output.phenomena.single()) == "depth 0")
     }
@@ -160,7 +168,8 @@ class HarnessTest {
     @Test
     fun `should give an invoked cogitation the skills of its invocation`() = runTest(timeout = 5.minutes) {
         // given
-        val invoked = mutableListOf<Cogitation>()
+        // both invoked cogitations unfold concurrently
+        val invoked = CopyOnWriteArrayList<Cogitation>()
         val cognizer = ScriptedCognizer(
             "agency.invoke(\"limited\", skills = listOf(\"http\"))\nagency.invoke(\"inheriting\")",
             restingIntent,
@@ -174,12 +183,32 @@ class HarnessTest {
         val (limited, inheriting) = invoked.sortedBy { it.prompt }.reversed()
         val http = annieSkills.single { it.name == "http" }
         assert(limited.skills == listOf("http") && limited.usedSkills.isEmpty())
-        assert(limited.constitution == "- `http`: ${http.description}")
+        assert(limited.constitution.text == "- `http`: ${http.description}")
         assert(inheriting.skills == listOf("http", "python"))
     }
 
     @Test
-    fun `should invoke a cogitation using the skills of its invocation, told their documents in its constitution`() = runTest(timeout = 5.minutes) {
+    fun `should invoke a cogitation using the skills of its invocation under the constitution of its invoker`() = runTest(timeout = 5.minutes) {
+        // given
+        val invoked = mutableListOf<Cogitation>()
+        val cognizer = ScriptedCognizer(
+            "agency.invoke(\"sub\", use = listOf(\"python\"))",
+            restingIntent,
+            invoked = { invoked += it; text("done") }
+        )
+
+        // when
+        cognize(cognizer, cogitation(constitution = "{{skills}}", skills = listOf("http", "python"), usedSkills = emptyList()))
+
+        // then
+        // the constitution stays the one of the invoker, cached once for both of them
+        val sub = invoked.single()
+        assert(sub.constitution.id == cognizer.perceived.first().constitution.id)
+        assert(sub.skills == listOf("http", "python") && sub.usedSkills == listOf("python"))
+    }
+
+    @Test
+    fun `should invoke a cogitation perceiving the documents of the skills it uses after its prompt`() = runTest(timeout = 5.minutes) {
         // given
         val invoked = mutableListOf<Cogitation>()
         val cognizer = ScriptedCognizer(
@@ -192,11 +221,13 @@ class HarnessTest {
         cognize(cognizer, cogitation(constitution = "{{skills}}", skills = listOf("http", "python"), usedSkills = emptyList()))
 
         // then
-        val sub = invoked.first()
+        val sub = invoked.single()
         val (http, python) = listOf("http", "python").map { name -> annieSkills.single { it.name == name } }
         assert(sub.skills == listOf("http", "python") && sub.usedSkills == listOf("python"))
-        assert(sub.constitution == "- `http`: ${http.description}\n- `python`: ${python.description} (used)\n\n" +
-                python.document.replaceFirst("# ", "### "))
+        assert(sub.constitution.text == "- `http`: ${http.description}\n- `python`: ${python.description}")
+        val (prompt, skill) = sub.enunciations.single().phenomena
+        assert(testContents.readText(prompt) == "sub")
+        assert(skill is Phenomenon.Skill && skill.name == "python" && testContents.readText(skill) == python.document)
     }
 
     @Test
@@ -309,10 +340,11 @@ class HarnessTest {
         cognize(cognizer, cogitation())
 
         // then
-        val enunciations = cognizer.perceived.last().enunciations
+        val perceived = cognizer.perceived.last()
+        val enunciations = perceived.enunciations
         assert(enunciations.map { it.inference } == listOf(
             null,
-            Inference(model = "scripted", provider = "test", tokens = mapOf("input" to 1L)),
+            Inference(model = "scripted", provider = "test", constitution = perceived.constitution.id, tokens = mapOf("input" to 1L)),
             null
         ))
     }
@@ -891,9 +923,9 @@ class HarnessTest {
         val cognizer = ScriptedCognizer(
             "agency.invoke(\"sub\")",
             respondedIntent,
-            invoked = { invokedConstitutions += it.constitution; text("done") }
+            invoked = { invokedConstitutions += it.constitution.text; text("done") }
         )
-        val cogitation = cogitation().copy(constitution = "Be honest")
+        val cogitation = cogitation().copy(constitution = Constitution("Be honest", "test-model"))
 
         // when
         cognize(cognizer, cogitation)
@@ -903,6 +935,156 @@ class HarnessTest {
         // the invocation records no constitution of its own, the invoked cogitation unfolding under the one of its invoker
         assert(invocation.constitution == null)
         assert(invokedConstitutions == listOf("Be honest"))
+    }
+
+    @Test
+    fun `should keep the altered constitution of an invoked cogitation with the reason and the model altering it`() = runTest(timeout = 5.minutes) {
+        // given
+        val constitutions = InMemoryConstitutionStore()
+        val invoked = mutableListOf<Cogitation>()
+        val cognizer = ScriptedCognizer(
+            "agency.invoke(\"sub\", agency.constitution.altered(\"Be brief\", \"Answers too long\"))",
+            respondedIntent,
+            invoked = { invoked += it; text("done") }
+        )
+        val cogitation = cogitation(constitution = "Be honest")
+
+        // when
+        HarnessHost(cognizer, store, contents = testContents, computers = computers, constitutions = constitutions).cognize(cogitation)
+
+        // then
+        val (original, altered) = constitutions.constitutions()
+        assert(original.text == "Be honest" && original.alters == null && original.reason == null)
+        assert(altered.text == "Be brief" && altered.model == "test-model" && altered.alters == original.id)
+        assert(altered.reason == "Answers too long")
+        assert(invoked.single().constitution == altered)
+    }
+
+    @Test
+    fun `should record the constitution each inference was inferred under`() = runTest(timeout = 5.minutes) {
+        // given
+        val cognizer = ScriptedCognizer("6 * 7", restingIntent)
+
+        // when
+        cognize(cognizer, cogitation(constitution = "Be honest"))
+
+        // then
+        val told = cognizer.perceived[1]
+        val inferences = told.enunciations.mapNotNull { it.inference }
+        assert(inferences.size == 1 && inferences.single().constitution == told.constitution.id)
+        assert(told.constitution.text == "Be honest")
+    }
+
+    @Test
+    fun `should invoke a cogitation under a kept constitution as it is kept`() = runTest(timeout = 5.minutes) {
+        // given
+        val constitutions = InMemoryConstitutionStore()
+        val kept = constitutions.keep(Constitution("Be bold", "test-model", alters = "earlier", reason = "Too shy"))
+        val invoked = mutableListOf<Cogitation>()
+        val cognizer = ScriptedCognizer(
+            "agency.invoke(\"sub\", metacognition.constitutions(\"test-model\").first { it.text == \"Be bold\" })",
+            respondedIntent,
+            invoked = { invoked += it; text("done") }
+        )
+
+        // when
+        HarnessHost(cognizer, store, contents = testContents, computers = computers, constitutions = constitutions).cognize(cogitation())
+
+        // then
+        assert(invoked.single().constitution == kept)
+        assert(constitutions.constitutions().size == 2)
+    }
+
+    @Test
+    fun `should not invoke a cogitation under a new constitution telling no reason`() = runTest(timeout = 5.minutes) {
+        // given
+        val cognizer = ScriptedCognizer("agency.invoke(\"sub\", Constitution(\"Be brief\", \"test-model\"))", restingIntent)
+
+        // when
+        cognize(cognizer, cogitation())
+
+        // then
+        val reason = (cognizer.perceived[1].outcomes.single().phenomena.single() as Phenomenon.Impediment).reason
+        assert("tells no reason" in reason && "not invoked" in reason)
+    }
+
+    @Test
+    fun `should not invoke a cogitation under a constitution altering one not kept`() = runTest(timeout = 5.minutes) {
+        // given
+        val cognizer = ScriptedCognizer(
+            "agency.invoke(\"sub\", Constitution(\"Be brief\", \"test-model\", alters = \"unknown\", reason = \"Answers too long\"))",
+            restingIntent
+        )
+
+        // when
+        cognize(cognizer, cogitation())
+
+        // then
+        val reason = (cognizer.perceived[1].outcomes.single().phenomena.single() as Phenomenon.Impediment).reason
+        assert("unknown" in reason && "not kept" in reason && "not invoked" in reason)
+    }
+
+    @Test
+    fun `should tell the constitutions kept by the model they are meant for`() = runTest(timeout = 5.minutes) {
+        // given
+        val constitutions = InMemoryConstitutionStore()
+        constitutions.keep(Constitution("Be bold", "other-model"))
+        val cognizer = ScriptedCognizer(
+            "\"${'$'}{metacognition.constitutions(\"test-model\").map { it.text }} ${'$'}{metacognition.constitutions().map { it.model }}\"",
+            restingIntent
+        )
+
+        // when
+        HarnessHost(cognizer, store, contents = testContents, computers = computers, constitutions = constitutions)
+            .cognize(cogitation(constitution = "Be honest"))
+
+        // then
+        val response = cognizer.perceived[1].enunciations.last()
+        assert(response.phenomena.first().content == "[Be honest] [other-model, test-model]")
+    }
+
+    @Test
+    fun `should keep a new version of the constitution of the host altering the former one once it tells another text`() = runTest(timeout = 5.minutes) {
+        // given
+        val constitutions = InMemoryConstitutionStore()
+        suspend fun run(template: String) = HarnessHost(
+            ScriptedCognizer(restingIntent), store, contents = testContents, computers = computers, constitutions = constitutions
+        ).cognize(cogitation(constitution = template))
+
+        // when
+        run("API 1")
+        run("API 2")
+        run("API 1")
+
+        // then
+        val kept = constitutions.constitutions()
+        assert(kept.size == 2)
+        val (first, second) = kept
+        assert(first.text == "API 1" && first.alters == null && first.reason == null)
+        assert(second.text == "API 2" && second.alters == first.id && second.reason == CHANGED_BY_HOST)
+    }
+
+    @Test
+    fun `should keep a constitution of the host listing the skills of a cogitation invoked with other skills`() = runTest(timeout = 5.minutes) {
+        // given
+        val constitutions = InMemoryConstitutionStore()
+        val invoked = mutableListOf<Cogitation>()
+        val cognizer = ScriptedCognizer(
+            "agency.invoke(\"sub\", skills = listOf(\"http\"))",
+            restingIntent,
+            invoked = { invoked += it; text("done") }
+        )
+
+        // when
+        HarnessHost(cognizer, store, contents = testContents, computers = computers, constitutions = constitutions)
+            .cognize(cogitation(constitution = "Skills:\n{{skills}}", skills = listOf("http", "python"), usedSkills = emptyList()))
+
+        // then
+        val (root, listed) = constitutions.constitutions()
+        val http = annieSkills.single { it.name == "http" }
+        assert(listed.text == "Skills:\n- `http`: ${http.description}" && listed.alters == root.id)
+        assert(listed.reason == "Listed the skills of the invoked cogitation: http")
+        assert(invoked.single().constitution == listed)
     }
 
     @Test
@@ -957,6 +1139,26 @@ class HarnessTest {
         assert(root.resolve("003-discarded-1-1-self-intent.kts").readText() == "error(\"discarded\")")
         assert(root.resolve("003-1-self-intent.kts").readText() == "agency.enunciate(\"fetched\")")
         assert(root.resolve("inferences.json").readText().contains("\"enunciation\": \"003-discarded-1\""))
+    }
+
+    @Test
+    fun `should record no inference as discarded when the harness enunciated it`() = runTest(timeout = 5.minutes) {
+        // given
+        val recordingDir = createTempDirectory("cogitations")
+        val cognizer = Cognizer {
+            Cognized(
+                listOf(testContents.text("answer is 42")),
+                Inference(model = "answering", provider = "test", stop = Inference.Stop(Inference.Stop.Kind.COMPLETED, "end_turn"))
+            )
+        }
+
+        // when
+        HarnessHost(cognizer, store, recordingDir = recordingDir, contents = testContents, computers = computers).cognize(cogitation())
+
+        // then
+        val root = recordingDir.listDirectoryEntries().single()
+        assert(root.listDirectoryEntries().none { it.name.contains("discarded") })
+        assert(root.resolve("inferences.json").readText().contains("\"inferences\": 1,"))
     }
 
     @Test
@@ -1079,7 +1281,7 @@ class HarnessTest {
     }
 
     @Test
-    fun `should run invoked cogitation started on a new computer in a REPL of its own`() = runTest(timeout = 5.minutes) {
+    fun `should run invoked cogitation started on a new computer in its default REPL`() = runTest(timeout = 5.minutes) {
         // given
         val cognizer = ScriptedCognizer(
             "val answer = 42\nagency.invoke(\"sub\", computer = \"GPU64GB\")",
@@ -1095,7 +1297,7 @@ class HarnessTest {
         val invocation = cognizer.perceived[1].invocation()
         val computer = invocation.computer
         assert(computer != null && computer.type == "GPU64GB" && computer.id != cognizer.perceived[0].computer.id)
-        assert(invocation.repl != null && invocation.repl != cognizer.perceived[0].repl)
+        assert(invocation.repl == "default" && cognizer.perceived[0].repl == "default")
     }
 
     @Test
@@ -1111,7 +1313,7 @@ class HarnessTest {
     }
 
     @Test
-    fun `should invoke independent cogitation which perceives itself as a root and cannot reach its invoker`() = runTest(timeout = 5.minutes) {
+    fun `should invoke independent cogitation which perceives itself as a root sharing the REPL of its invoker`() = runTest(timeout = 5.minutes) {
         // given
         val independent = mutableListOf<Cogitation>()
         // an independent cogitation is told apart by its prompt, as it perceives itself at the depth of a root
@@ -1142,15 +1344,15 @@ class HarnessTest {
 
         // then
         val invocation = cognizer.perceived[1].invocation()
-        assert(invocation.independent && invocation.computer == null && invocation.repl != null)
+        assert(invocation.independent && invocation.computer == null && invocation.repl == null)
         assert(cognizer.perceived[1].enunciations.single { it.respondsTo == invocation.id }.phenomena == listOf(text("independent")))
         val first = independent.first()
-        assert(first.depth == 0 && first.repl == invocation.repl)
+        assert(first.depth == 0 && first.repl == cognizer.perceived[0].repl)
         assert(first.enunciations.single().actant.type == Actant.Type.UNIDENTIFIED)
-        // what it tells of itself, once it used metacognition, and then the declaration of its invoker it cannot reach
+        // what it tells of itself, once it used metacognition, and then the declaration of its invoker in the REPL they share
         val told = independent[2].enunciations.last().phenomena.first()
         assert(told == text("true 0", "text/plain"))
-        assert(independent[3].enunciations.last().phenomena.first() is Phenomenon.Impediment)
+        assert(independent[3].enunciations.last().phenomena.first() == text("42", "text/plain"))
     }
 
     /**
@@ -1244,7 +1446,7 @@ class HarnessTest {
     }
 
     @Test
-    fun `should execute intent on a computer started by an invocation, naming its first REPL`() = runTest(timeout = 5.minutes) {
+    fun `should execute an intent naming a REPL on the computer of its cogitation, not on one started by an invocation`() = runTest(timeout = 5.minutes) {
         // given
         val cognizer = SteppingCognizer(
             { Phenomenon.Intent(script = "agency.invoke(\"sub\", computer = \"GPU64GB\", repl = \"training\")") },
@@ -1260,27 +1462,70 @@ class HarnessTest {
         HarnessHost(cognizer, store, contents = testContents, computers = gpuComputers).cognize(cogitation())
 
         // then
-        assert(store.load(cognizer.perceived[1].invokedId)?.cogitation?.computer?.type == "GPU64GB")
-        assert(cognizer.response(1).first() == text("42", "text/plain"))
-        // declared in the REPL of the other computer, not in the one of the cogitation
+        val invoked = store.load(cognizer.perceived[1].invokedId)?.cogitation
+        assert(invoked?.computer?.type == "GPU64GB" && invoked.repl == "training")
+        // declared in the REPL of that name of the other computer, neither in the one of this computer, nor in the one of the cogitation
+        assert(cognizer.response(1).first() is Phenomenon.Impediment)
         assert(cognizer.response(2).first() is Phenomenon.Impediment)
     }
 
+    /** The [gpuComputers] recording the ids of the computers stopped, in their order. */
+    private class StoppingComputers(private val provider: ComputerProvider) : ComputerProvider by provider {
+        val stopped = CopyOnWriteArrayList<String>()
+        override suspend fun start(computer: Computer): RunningComputer {
+            val running = provider.start(computer)
+            return object : RunningComputer by running {
+                override fun close() {
+                    stopped += computer.id
+                    running.close()
+                }
+            }
+        }
+    }
+
     @Test
-    fun `should not start a computer for a cogitation invoked in a REPL open on another computer`() = runTest(timeout = 5.minutes) {
+    fun `should stop the computer started for an invoked cogitation once it rests`() = runTest(timeout = 5.minutes) {
+        // given
+        val computers = StoppingComputers(gpuComputers)
+        val stoppedOnceRested = mutableListOf<String>()
+        val cognizer = SteppingCognizer(
+            { Phenomenon.Intent(script = "agency.invoke(\"sub\", computer = \"GPU64GB\")") },
+            { stoppedOnceRested += computers.stopped; Phenomenon.Intent(script = restingIntent) },
+            invoked = { invoked ->
+                if (invoked.enunciations.size == 1) Phenomenon.Intent(script = "6 * 7") else text("done")
+            }
+        )
+
+        // when
+        val root = cogitation()
+        HarnessHost(cognizer, store, contents = testContents, computers = computers).cognize(root)
+
+        // then
+        val started = store.load(cognizer.perceived[1].invokedId)?.cogitation?.computer
+        assert(started != null && started.type == "GPU64GB")
+        // stopped before the invoking cogitation unfolded further, while its own computer runs until the whole tree rests
+        assert(stoppedOnceRested == listOf(started.id))
+        assert(computers.stopped == listOf(started.id, root.computer.id))
+    }
+
+    @Test
+    fun `should open the REPL named for a new computer apart from the one of the same name of the invoker`() = runTest(timeout = 5.minutes) {
         // given
         val cognizer = SteppingCognizer(
             { Phenomenon.Intent(repl = "scratch", script = "val here = 1") },
             { Phenomenon.Intent(script = "agency.invoke(\"sub\", computer = \"GPU64GB\", repl = \"scratch\")") },
-            { Phenomenon.Intent(script = restingIntent) }
+            { Phenomenon.Intent(script = restingIntent) },
+            invoked = { invoked ->
+                if (invoked.enunciations.size == 1) Phenomenon.Intent(script = "here")
+                else text(if (invoked.enunciations.last().phenomena.any { it is Phenomenon.Impediment }) "not shared" else "shared")
+            }
         )
 
         // when
         HarnessHost(cognizer, store, contents = testContents, computers = gpuComputers).cognize(cogitation())
 
         // then
-        val reason = (cognizer.perceived[2].outcomes.single().phenomena.single() as Phenomenon.Impediment).reason
-        assert("scratch" in reason && "not invoked" in reason)
+        assert(cognizer.perceived[2].outcomes.single().phenomena == listOf(text("not shared")))
     }
 
     @Test
@@ -1323,13 +1568,13 @@ class HarnessTest {
     fun `should tell the cognizer the computer types the host offers in the constitution`() = runTest(timeout = 5.minutes) {
         // given
         val cognizer = SteppingCognizer()
-        val cogitation = cogitation().copy(constitution = "Computers: {{computers}}")
+        val cogitation = cogitation().copy(constitution = Constitution("Computers: {{computers}}", "test-model"))
 
         // when
         HarnessHost(cognizer, store, contents = testContents, computers = gpuComputers).cognize(cogitation)
 
         // then
-        assert(cognizer.perceived.single().constitution == "Computers: `default`, `GPU64GB`")
+        assert(cognizer.perceived.single().constitution.text == "Computers: `default`, `GPU64GB`")
     }
 
     /** Expresses the [intent] first, then answers with the text of the response to it. */

@@ -47,7 +47,33 @@ import kotlinx.coroutines.withContext
 
 class ScriptExecutorTest {
 
-    private val executor = SessionScriptExecutor()
+    private val executor = TellingExecutor(SessionScriptExecutor())
+
+    /**
+     * The [executor] told the constitution and the REPL of the cogitation of the metacognition, unless given,
+     * as the harness tells them, see `agency.constitution` and `agency.repl`.
+     */
+    private class TellingExecutor(private val executor: ScriptExecutor) : ScriptExecutor by executor {
+        override suspend fun execute(
+            script: String,
+            metacognition: Metacognition,
+            usedSkills: Set<String>,
+            skills: List<String>,
+            constitution: Constitution?,
+            repl: String?
+        ): ExecutedIntent = execute(Phenomenon.Intent(script = script), metacognition, usedSkills, skills, constitution, repl)
+        override suspend fun execute(
+            intent: Phenomenon.Intent,
+            metacognition: Metacognition,
+            usedSkills: Set<String>,
+            skills: List<String>,
+            constitution: Constitution?,
+            repl: String?
+        ): ExecutedIntent = executor.execute(
+            intent, metacognition, usedSkills, skills,
+            constitution ?: metacognition.cogitation().constitution, repl ?: metacognition.cogitation().repl
+        )
+    }
 
 
     @AfterTest
@@ -60,11 +86,12 @@ class ScriptExecutorTest {
 
     /** [Metacognition] of the cogitation given, the content of its phenomena kept by the [contents]. */
     private class TestMetacognition(
-        private val cogitation: Cogitation = Cogitation(constitution = "", enunciations = emptyList()),
+        private val cogitation: Cogitation = Cogitation(constitution = Constitution("", "test-model"), enunciations = emptyList()),
         private val contents: Contents = InMemoryContents()
     ) : Metacognition {
         override suspend fun cogitation() = cogitation
         override suspend fun ancestorCogitations(): List<Cogitation> = emptyList()
+        override suspend fun constitutions(model: String?): List<Constitution> = listOf(cogitation.constitution)
         override suspend fun readText(phenomenon: Phenomenon, vararg lines: IntRange): String =
             contents.readText(phenomenon, lines.toList())
         override suspend fun readBytes(phenomenon: Phenomenon): ByteArray = contents.readBytes(phenomenon)
@@ -259,7 +286,7 @@ class ScriptExecutorTest {
 
     /** The cogitation of a single enunciation of the [phenomenon]. */
     private fun cogitationOf(phenomenon: Phenomenon) = Cogitation(
-        constitution = "",
+        constitution = Constitution("", "test-model"),
         enunciations = listOf(Enunciation(actant = Actant.INVOKER, phenomena = listOf(phenomenon)))
     )
 
@@ -285,6 +312,31 @@ class ScriptExecutorTest {
         // then
         assert(executed.invoked.map { it.prompt } == listOf("first", "second"))
         assert(executed.result.isEmpty())
+    }
+
+    @Test
+    fun `should invoke under the current constitution in the current REPL when given as by default`() = runTest(timeout = 5.minutes) {
+        // when
+        val executed = executor.execute(
+            "agency.invoke(\"default\")\nagency.invoke(\"given\", agency.constitution, repl = agency.repl)",
+            TestMetacognition()
+        )
+
+        // then
+        assert(executed.invoked.map { it.prompt } == listOf("default", "given"))
+        assert(executed.invoked.all { it.constitution == null && it.repl == null })
+    }
+
+    @Test
+    fun `should invoke on a new computer in its default REPL and an independent cogitation in the current one`() = runTest(timeout = 5.minutes) {
+        // when
+        val executed = executor.execute(
+            "agency.invoke(\"computer\", computer = \"gpu\")\nagency.invoke(\"independent\", independent = true)",
+            TestMetacognition(Cogitation(constitution = Constitution("", "test-model"), enunciations = emptyList(), repl = "own"))
+        )
+
+        // then
+        assert(executed.invoked.map { it.repl } == listOf("default", null))
     }
 
     @Test
@@ -398,6 +450,24 @@ class ScriptExecutorTest {
 
         // then
         assert(result == listOf(text("     2\tb\n     3\tc", "text/plain")))
+    }
+
+    @Test
+    fun `should execute process through the agency with text stdin`() = runTest(timeout = 5.minutes) {
+        // when
+        val result = executor.execute("agency.execute(listOf(\"cat\"), stdin = \"from stdin\").stdout", TestMetacognition()).result
+
+        // then
+        assert(result == listOf(text("from stdin", "text/plain")))
+    }
+
+    @Test
+    fun `should execute process through the agency with binary stdin keeping its binary output`() = runTest(timeout = 5.minutes) {
+        // when
+        val result = executor.execute("agency.execute(listOf(\"cat\"), stdin = byteArrayOf(-1, 0, 2)).stdoutBytes", TestMetacognition()).result
+
+        // then
+        assert(result == listOf(data(byteArrayOf(-1, 0, 2), "application/octet-stream")))
     }
 
     @Test
@@ -561,7 +631,7 @@ class ScriptExecutorTest {
     fun `should provide cogitation of intent through metacognition and agency of current execution`() = runTest(timeout = 5.minutes) {
         // given
         val first = TestMetacognition()
-        val second = TestMetacognition(Cogitation(constitution = "", enunciations = emptyList(), depth = 7))
+        val second = TestMetacognition(Cogitation(constitution = Constitution("", "test-model"), enunciations = emptyList(), depth = 7))
         val firstExecuted = executor.execute("agency.enunciate(\"first\")\nagency.invoke(\"first\")", first)
 
         // when

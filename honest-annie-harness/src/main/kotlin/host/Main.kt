@@ -26,6 +26,7 @@ import java.net.URI
 import com.xemantic.annie.Actant
 import com.xemantic.annie.Cogitation
 import com.xemantic.annie.Computer
+import com.xemantic.annie.Constitution
 import com.xemantic.annie.InMemoryContents
 import com.xemantic.annie.readText
 import com.xemantic.annie.text
@@ -52,6 +53,9 @@ import kotlin.time.Duration.Companion.seconds
  * under the constitution of the family of its model, see [constitution],
  * or the one at the `ANNIE_CONSTITUTION` path, when set, e.g. a variant of a generated one to compare against.
  *
+ * Every constitution the cogitations unfold under, and every alteration of one, is kept in `ANNIE_CONSTITUTIONS_DIR`,
+ * `constitutions` of the `ANNIE_COGITATIONS_DIR` by default, see [FileConstitutionStore], e.g. to be shared by many runs.
+ *
  * Cogitations are recorded in `ANNIE_COGITATIONS_DIR`, `cogitations` by default, and unfolded
  * spending at most `ANNIE_TOKEN_BUDGET` tokens within `ANNIE_TIME_LIMIT` seconds, and stepping at most `ANNIE_PARALLELISM` cogitations
  * at a time, when set, see [HarnessHost].
@@ -73,6 +77,7 @@ import kotlin.time.Duration.Companion.seconds
 fun main(args: Array<String>) {
     val cogitationsDir = Path(System.getenv("ANNIE_COGITATIONS_DIR") ?: "cogitations")
     val constitutionFile = System.getenv("ANNIE_CONSTITUTION")?.let { Path(it) }
+    val constitutionsDir = System.getenv("ANNIE_CONSTITUTIONS_DIR")?.let { Path(it) } ?: cogitationsDir.resolve("constitutions")
     val tokenBudget = System.getenv("ANNIE_TOKEN_BUDGET")?.toLong()
     val timeLimit = System.getenv("ANNIE_TIME_LIMIT")?.toLong()?.seconds
     val parallelism = System.getenv("ANNIE_PARALLELISM")?.toInt()
@@ -141,9 +146,9 @@ fun main(args: Array<String>) {
         runBlocking {
             val output = HarnessHost(
                 cognizer, recordingDir = cogitationsDir, tokenBudget = tokenBudget, timeLimit = timeLimit, parallelism = parallelism,
-                computers = computers, contents = contents
+                computers = computers, contents = contents, constitutions = FileConstitutionStore(constitutionsDir)
             ).cognize(Cogitation(
-                constitution = constitution(model, constitutionFile),
+                constitution = Constitution(constitution(model, constitutionFile), model),
                 computer = Computer(type = computerTypes.first()),
                 skills = skills,
                 enunciations = listOf(Enunciation(

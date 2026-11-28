@@ -27,9 +27,11 @@ import com.xemantic.annie.harness.testContents
 import com.xemantic.annie.harness.text
 import com.xemantic.annie.Actant
 import com.xemantic.annie.Cogitation
+import com.xemantic.annie.Constitution
 import com.xemantic.annie.Enunciation
 import com.xemantic.annie.Inference
 import com.xemantic.annie.Phenomenon
+import com.xemantic.annie.skill
 import com.xemantic.kotlin.test.assert
 import kotlin.io.encoding.Base64
 import kotlin.test.Test
@@ -46,7 +48,7 @@ class TurnsTest {
         // given
         val intent = Phenomenon.Intent(script = "6 * 7", id = "call_1")
         val cogitation = Cogitation(
-            constitution = "",
+            constitution = Constitution("", "test-model"),
             enunciations = listOf(
                 Enunciation(actant = Actant.INVOKER, initiated = initiated, phenomena = listOf(text("judge"))),
                 Enunciation(actant = Actant.SELF, initiated = initiated, phenomena = listOf(intent)),
@@ -79,12 +81,39 @@ class TurnsTest {
     }
 
     @Test
+    fun `should perceive document of skill tagged by its name`() {
+        // given
+        val cogitation = Cogitation(
+            constitution = Constitution("", "test-model"),
+            enunciations = listOf(Enunciation(
+                actant = Actant.INVOKER,
+                initiated = initiated,
+                phenomena = listOf(text("judge"), testContents.skill("python", "# The python skill"))
+            )),
+            depth = 1
+        )
+
+        // when
+        val turns = cogitation.toTurns(testContents, intent = { it.script }, monologue = { null }, text = { it })
+
+        // then
+        assert((turns.single() as Turn.User).parts == listOf(Perceived.Text("""
+            <annie:cogitation depth="1"/>
+            <annie:actant type="invoker" name="invoker" initiated="2026-10-24T10:15:30Z"/>
+            judge
+
+            <annie:skill name="python"/>
+            # The python skill
+        """.trimIndent())))
+    }
+
+    @Test
     fun `should perceive impediment of a tool call it could not execute only as the response of the computer`() {
         // given
         val inference = Inference(model = "m", provider = "p", tokens = emptyMap())
         val impediment = Phenomenon.Impediment("Your call carried no script")
         val cogitation = Cogitation(
-            constitution = "",
+            constitution = Constitution("", "test-model"),
             enunciations = listOf(
                 Enunciation(actant = Actant.INVOKER, initiated = initiated, phenomena = listOf(text("task"))),
                 Enunciation(
@@ -117,7 +146,7 @@ class TurnsTest {
         // given
         val intent = Phenomenon.Intent(script = "agency.invoke(\"judge\")", id = "call_1")
         val cogitation = Cogitation(
-            constitution = "",
+            constitution = Constitution("", "test-model"),
             enunciations = listOf(
                 Enunciation(actant = Actant.INVOKER, initiated = initiated, phenomena = listOf(text("task"))),
                 Enunciation(actant = Actant.SELF, initiated = initiated, phenomena = listOf(intent)),
@@ -166,7 +195,7 @@ class TurnsTest {
         val intent = Phenomenon.Intent(script = "render()", id = "call_1")
         val image = data(redPixelPng, "image/png")
         val cogitation = Cogitation(
-            constitution = "",
+            constitution = Constitution("", "test-model"),
             enunciations = listOf(
                 Enunciation(actant = Actant.INVOKER, initiated = initiated, phenomena = listOf(text("draw"))),
                 Enunciation(actant = Actant.SELF, initiated = initiated, phenomena = listOf(intent)),
@@ -192,7 +221,7 @@ class TurnsTest {
         // given
         val intent = Phenomenon.Intent(script = "6 * 7", id = "call_1")
         val cogitation = Cogitation(
-            constitution = "",
+            constitution = Constitution("", "test-model"),
             enunciations = listOf(
                 Enunciation(actant = Actant.INVOKER, initiated = initiated, phenomena = listOf(text("task"))),
                 Enunciation(actant = Actant.SELF, initiated = initiated, phenomena = listOf(intent)),
@@ -222,7 +251,7 @@ class TurnsTest {
         // given
         val image = data(redPixelPng, "image/png")
         val cogitation = Cogitation(
-            constitution = "",
+            constitution = Constitution("", "test-model"),
             enunciations = listOf(
                 Enunciation(
                     actant = Actant(type = Actant.Type.HUMAN, name = "user"),
@@ -265,7 +294,7 @@ class TurnsTest {
         // given
         val image = data(redPixelPng, "application/octet-stream")
         val cogitation = Cogitation(
-            constitution = "",
+            constitution = Constitution("", "test-model"),
             enunciations = listOf(
                 Enunciation(
                     actant = Actant(type = Actant.Type.COMPUTER, name = "user's computer"),
@@ -287,7 +316,7 @@ class TurnsTest {
         // given
         val document = data(minimalPdf, "application/pdf")
         val cogitation = Cogitation(
-            constitution = "",
+            constitution = Constitution("", "test-model"),
             enunciations = listOf(
                 Enunciation(
                     actant = Actant(type = Actant.Type.COMPUTER, name = "user's computer"),
@@ -315,7 +344,7 @@ class TurnsTest {
     fun `should perceive PDF document larger than any API accepts only as markup`() {
         // given
         val cogitation = Cogitation(
-            constitution = "",
+            constitution = Constitution("", "test-model"),
             enunciations = listOf(
                 Enunciation(
                     actant = Actant(type = Actant.Type.COMPUTER, name = "user's computer"),
@@ -337,7 +366,7 @@ class TurnsTest {
         // given
         val jpegHeader = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte())
         val cogitation = Cogitation(
-            constitution = "",
+            constitution = Constitution("", "test-model"),
             enunciations = listOf(
                 Enunciation(
                     actant = Actant(type = Actant.Type.COMPUTER, name = "user's computer"),
@@ -360,7 +389,7 @@ class TurnsTest {
         val inference = Inference(model = "scripted", provider = "test")
         val intent = Phenomenon.Intent(script = "6 * 7", id = "call_1")
         val cogitation = Cogitation(
-            constitution = "",
+            constitution = Constitution("", "test-model"),
             enunciations = listOf(
                 Enunciation(actant = Actant.INVOKER, initiated = initiated, phenomena = listOf(text("compute"))),
                 Enunciation(
@@ -396,7 +425,7 @@ class TurnsTest {
         // given
         val intent = Phenomenon.Intent(script = "agency.enunciate(\"42\")", id = "call_1")
         val cogitation = Cogitation(
-            constitution = "",
+            constitution = Constitution("", "test-model"),
             enunciations = listOf(
                 Enunciation(actant = Actant.INVOKER, initiated = initiated, phenomena = listOf(text("compute"))),
                 Enunciation(actant = Actant.SELF, initiated = initiated, phenomena = listOf(intent)),
@@ -422,7 +451,7 @@ class TurnsTest {
         // 3,001 lines of 9 characters and a line break, the cut falling within the line 3,001
         val long = (1..3_001).joinToString("\n") { "line %04d".format(it) }
         val cogitation = Cogitation(
-            constitution = "",
+            constitution = Constitution("", "test-model"),
             enunciations = listOf(
                 Enunciation(actant = Actant.INVOKER, initiated = initiated, phenomena = listOf(text("task"))),
                 Enunciation(actant = Actant.SELF, initiated = initiated, phenomena = listOf(intent)),
@@ -455,7 +484,7 @@ class TurnsTest {
         // given
         val task = "a".repeat(40_000)
         val cogitation = Cogitation(
-            constitution = "",
+            constitution = Constitution("", "test-model"),
             enunciations = listOf(Enunciation(actant = Actant.INVOKER, initiated = initiated, phenomena = listOf(text(task))))
         )
 

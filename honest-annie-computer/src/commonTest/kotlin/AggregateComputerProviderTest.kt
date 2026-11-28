@@ -19,6 +19,7 @@
 package com.xemantic.annie.computer
 
 import com.xemantic.annie.Cogitation
+import com.xemantic.annie.Constitution
 import com.xemantic.annie.Computer
 import com.xemantic.annie.Contents
 import com.xemantic.annie.ExecutedIntent
@@ -56,7 +57,7 @@ class AggregateComputerProviderTest {
         override fun content(ref: String): ByteArray? = null
     }
 
-    private val context = IntentContext(cogitation = Cogitation(constitution = "", enunciations = emptyList()), ancestorCogitations = emptyList(), contents = contents)
+    private val context = IntentContext(cogitation = Cogitation(constitution = Constitution("", "test-model"), enunciations = emptyList()), ancestorCogitations = emptyList(), contents = contents)
 
     @Test
     fun `should offer the types of every provider`() {

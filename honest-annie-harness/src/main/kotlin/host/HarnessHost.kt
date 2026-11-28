@@ -20,6 +20,8 @@ package com.xemantic.annie.harness.host
 
 import com.xemantic.annie.Actant
 import com.xemantic.annie.Cogitation
+import com.xemantic.annie.Constitution
+import com.xemantic.annie.id
 import com.xemantic.annie.Contents
 import com.xemantic.annie.InMemoryContents
 import com.xemantic.annie.Enunciation
@@ -44,6 +46,7 @@ import com.xemantic.annie.harness.unfold
 import com.xemantic.annie.harness.Skill
 import com.xemantic.annie.harness.annieSkills
 import com.xemantic.annie.harness.skillsListed
+import com.xemantic.annie.skill
 import io.github.oshai.kotlinlogging.KotlinLogging
 import java.nio.file.Path
 import java.util.concurrent.ConcurrentHashMap
@@ -66,6 +69,12 @@ private val host = Actant(type = Actant.Type.COMPUTER, name = "harness host")
 /** The actant of the prompt of an independent cogitation, which perceives no invoker, see [Agency.invoke]. */
 private val unidentified = Actant(type = Actant.Type.UNIDENTIFIED, name = "unidentified")
 
+/**
+ * The reason of a new version of the constitution of the host meant for a model, telling another text than the former one,
+ * as the host changed it, e.g. its API, or the computers and skills it offers, see [HarnessHost.cognize].
+ */
+const val CHANGED_BY_HOST: String = "Changed by the host, e.g. its API, or the computers and skills it offers"
+
 /** The placeholder of a constitution the host replaces with the computer types it offers, see [HarnessHost]. */
 const val COMPUTERS_PLACEHOLDER: String = "{{computers}}"
 
@@ -84,10 +93,11 @@ const val COMPUTERS_PLACEHOLDER: String = "{{computers}}"
  * in the [store] at each step.
  *
  * The intents of a cogitation execute on its computer, in its REPL, see [Cogitation.computer] and [Computers],
- * shared with the cogitations it invokes, unless they start a computer of one of the types of the [computers], or name another REPL,
+ * shared with the cogitations it invokes, unless they start a computer of one of the types of the [computers], in its `default` REPL, or name another REPL,
  * so that their declarations stay visible across the steps, and to the invoked cogitations,
  * each computer being started by the [computers] when an intent first executes on it,
- * and stopped once the whole tree of cogitations rests, its REPLs closed, the coroutines launched in them being cancelled.
+ * and stopped once the cogitation it was started for rests, or the whole tree of cogitations for the one of the root,
+ * its REPLs closed, the coroutines launched in them being cancelled.
  * What an intent does on a computer, e.g. executing a process, or its Python, see [Python],
  * is done by its executor, not by the host, which only acts within the cogitations, see [HostedAgency].
  *
@@ -113,6 +123,8 @@ const val COMPUTERS_PLACEHOLDER: String = "{{computers}}"
  * the ones of a cogitation given to [cognize], and the ones the [cognizer] expresses, are kept by it too.
  * @param skills the skills a cogitation can use, see [Agency.use], of the ones of its [Cogitation.skills],
  * told to the cognizer in the constitution, by its `{{skills}}`.
+ * @param constitutions keeping every constitution the cogitations unfold under, see [Metacognition.constitutions]:
+ * the one of a cogitation given to [cognize], and every one the cogitations invoke another one under, see [constitutionOf].
  */
 class HarnessHost(
     private val cognizer: Cognizer,
@@ -123,7 +135,8 @@ class HarnessHost(
     private val parallelism: Int? = null,
     private val computers: ComputerProvider,
     val contents: Contents = InMemoryContents(),
-    private val skills: List<Skill> = annieSkills
+    private val skills: List<Skill> = annieSkills,
+    private val constitutions: ConstitutionStore = InMemoryConstitutionStore()
 ) {
 
     private val computerTypes: List<String> get() = computers.types
@@ -163,15 +176,24 @@ class HarnessHost(
     }
 
     /**
-     * Unfolds the [cogitation] until it rests, together with all the cogitations it invokes.
+     * Unfolds the [cogitation] until it rests, together with all the cogitations it invokes,
+     * under its constitution, the template whose placeholders the host fills in, see [CHANGED_BY_HOST].
      *
      * @return the output of the cogitation, enunciated by [Actant.SELF].
      */
     suspend fun cognize(
         cogitation: Cogitation
     ): Enunciation = coroutineScope {
-        val told = cogitation.copy(constitution = told(cogitation.constitution, cogitation.skills, cogitation.usedSkills))
-        val root = Unfolding(id = randomId(), cogitation = told, constitution = cogitation.constitution)
+        // the constitution given is the template the host fills in, a new version of the host when it tells another text,
+        // altering the former version: the original one of the host, telling no reason, or one it changed
+        val template = cogitation.constitution.text
+        val model = cogitation.constitution.model
+        val text = told(template, cogitation.skills)
+        val former = constitutions.constitutions(model).lastOrNull {
+            (it.alters == null && it.reason == null) || it.reason == CHANGED_BY_HOST
+        }
+        val told = cogitation.copy(constitution = hostConstitution(text, model, former, CHANGED_BY_HOST))
+        val root = Unfolding(id = randomId(), cogitation = told, template = template)
         logger.info { "[${root.id}] Cognizing root cogitation of ${cogitation.enunciations.size} enunciation(s)" }
         val rested = CompletableDeferred<Enunciation>()
         val job = SupervisorJob(coroutineContext[Job])
@@ -184,7 +206,7 @@ class HarnessHost(
             spent = AtomicLong(),
             started = Clock.System.now(),
             handler = CoroutineExceptionHandler { _, e -> rested.completeExceptionally(e) },
-            computers = Computers(computers, contents).apply { start(told.computer, told.repl) }
+            computers = Computers(computers, contents).apply { start(told.computer) }
         )
         runtimes[root.id] = runtime
         store.save(root)
@@ -209,14 +231,13 @@ class HarnessHost(
     }
 
     /**
-     * The [constitution] told to the cognizer, its placeholders filled:
-     * the computer types offered, and the [skills] of the cogitation, the [used] ones told with their documents.
+     * The [constitution] told to the cognizer, its placeholders filled: the computer types offered, and the [skills] of the cogitation,
+     * never the documents of the ones it uses, perceived as phenomena, so that it stays the same, cached, whichever skills a cogitation uses.
      */
-    private fun told(constitution: String, skills: List<String>, used: List<String>): String = skillsListed(
+    private fun told(constitution: String, skills: List<String>): String = skillsListed(
         constitution.replace(COMPUTERS_PLACEHOLDER, computerTypes.joinToString { "`$it`" }),
         this.skills,
-        skills,
-        used
+        skills
     )
 
     /** Unfolds the unfolding [id] by a single step of the harness, see [unfold]. */
@@ -250,8 +271,10 @@ class HarnessHost(
                     intent: Phenomenon.Intent,
                     metacognition: Metacognition,
                     usedSkills: Set<String>,
-                    skills: List<String>
-                ): ExecutedIntent = runtime.computers.execute(intent, metacognition, usedSkills, skills).also { executed ->
+                    skills: List<String>,
+                    constitution: Constitution?,
+                    repl: String?
+                ): ExecutedIntent = runtime.computers.execute(intent, metacognition, usedSkills, skills, constitution, repl).also { executed ->
                         executed.invoked.forEach { runtime.intents[it.id] = intent.id }
                         invoked += executed.invoked
                     }
@@ -354,11 +377,7 @@ class HarnessHost(
                     notInvoked("No computer of the type ${computer.type} can be started, but of ${computerTypes.joinToString()}")
                     return@forEach
                 }
-                val repl = invocation.repl
-                if (computer != null && !runtime.computers.start(computer, checkNotNull(repl))) {
-                    notInvoked("The REPL $repl is already open on another computer than the one started for the cogitation")
-                    return@forEach
-                }
+                computer?.let(runtime.computers::start)
                 // a cogitation gives the ones it invokes only skills it can use itself, the ones they use among them
                 val skills = ((invocation.skills ?: unfolding.cogitation.skills) + invocation.use).distinct()
                 val ungranted = skills - unfolding.cogitation.skills.toSet()
@@ -367,35 +386,92 @@ class HarnessHost(
                             "only: ${unfolding.cogitation.skills.joinToString().ifEmpty { "none" }}")
                     return@forEach
                 }
-                val constitution = invocation.constitution ?: unfolding.constitution ?: unfolding.cogitation.constitution
                 logger.info { "[${unfolding.id}] Dispatching invocation ${invocation.id}" }
                 invoked.scope.launch {
-                    val child = store.load(invocation.id) ?: Unfolding(
-                        id = invocation.id,
-                        constitution = constitution,
-                        cogitation = Cogitation(
-                            constitution = told(constitution, skills, invocation.use),
-                            // an independent cogitation perceives itself as a root, see Agency.invoke
-                            enunciations = listOf(Enunciation(
-                                actant = if (invocation.independent) unidentified else Actant.INVOKER,
-                                id = invocation.id,
-                                phenomena = listOf(contents.text(invocation.prompt))
-                            )),
-                            depth = if (invocation.independent) 0 else unfolding.cogitation.depth + 1,
-                            // on the computer of the REPL it names, when a cogitation of the tree has it
-                            computer = computer ?: repl?.let(runtime.computers::hosting) ?: unfolding.cogitation.computer,
-                            repl = repl ?: unfolding.cogitation.repl,
-                            skills = skills,
-                            usedSkills = invocation.use.distinct()
-                        ),
-                        parent = unfolding.id,
-                        invocation = invocation
-                    ).also { store.save(it) }
+                    val child = store.load(invocation.id) ?: run {
+                        val (constitution, template) = try {
+                            constitutionOf(invocation, unfolding, skills)
+                        } catch (e: IllegalArgumentException) {
+                            notInvoked(e.message!!)
+                            return@launch
+                        }
+                        Unfolding(
+                            id = invocation.id,
+                            cogitation = Cogitation(
+                                constitution = constitution,
+                                // an independent cogitation perceives itself as a root, see Agency.invoke,
+                                // the documents of the skills it uses following its prompt, rather than told in its constitution
+                                enunciations = listOf(Enunciation(
+                                    actant = if (invocation.independent) unidentified else Actant.INVOKER,
+                                    id = invocation.id,
+                                    phenomena = listOf(contents.text(invocation.prompt)) + invocation.use.distinct().mapNotNull { name ->
+                                        this@HarnessHost.skills.find { it.name == name }?.let { contents.skill(name, it.document) }
+                                    }
+                                )),
+                                depth = if (invocation.independent) 0 else unfolding.cogitation.depth + 1,
+                                computer = computer ?: unfolding.cogitation.computer,
+                                // the first REPL of a new computer, unless another one is named
+                                repl = invocation.repl ?: if (computer != null) "default" else unfolding.cogitation.repl,
+                                skills = skills,
+                                usedSkills = invocation.use.distinct()
+                            ),
+                            template = template,
+                            parent = unfolding.id,
+                            invocation = invocation
+                        ).also { store.save(it) }
+                    }
                     runtimes[child.id] = invoked
                     invoked.queue.send(child.id)
                 }
             }
     }
+
+    /**
+     * The constitution of the cogitation the [invocation] of the [unfolding] invokes, kept by the [constitutions], and its template, if any, see [Unfolding.template]:
+     * when the invocation tells none, the one of the invoking cogitation, its template filled in with the [skills] of the invoked one,
+     * a constitution of the host altering it when they are listed otherwise, see [hostConstitution],
+     * or else the one kept of the same id, or a new one, both told as they are,
+     * the model altering it being the one of the inference of the intent invoking it, see [Inference.constitution].
+     *
+     * @throws IllegalArgumentException when a new one tells no reason, or alters one which is not kept.
+     */
+    private suspend fun constitutionOf(
+        invocation: Invocation,
+        unfolding: Unfolding,
+        skills: List<String>
+    ): Pair<Constitution, String?> {
+        val inherited = unfolding.cogitation.constitution
+        // the one of the invoker, also when given, is inherited, the skills it lists told anew
+        val given = invocation.constitution?.takeUnless { it.id == inherited.id }
+        if (given == null) {
+            val template = unfolding.template ?: return inherited to null
+            val text = told(template, skills)
+            if (text == inherited.text) return inherited to template
+            val reason = "Listed the skills of the invoked cogitation: ${skills.joinToString().ifEmpty { "none" }}"
+            return hostConstitution(text, inherited.model, inherited, reason) to template
+        }
+        constitutions.load(given.id)?.let { return it to null }
+        require(!given.reason.isNullOrBlank()) {
+            "The constitution ${given.id} is not kept by the host, and tells no reason for it, see Constitution.altered"
+        }
+        val alters = given.alters
+        require(alters == null || constitutions.load(alters) != null) {
+            "The constitution $alters, which the constitution ${given.id} alters, is not kept by the host"
+        }
+        return constitutions.keep(given.copy(created = Clock.System.now())).also {
+            logger.info { "[${unfolding.id}] Kept constitution ${it.id} of invocation ${invocation.id}, altering ${it.alters}" }
+        } to null
+    }
+
+    /**
+     * The constitution of the host of the [text] meant for the [model]: the one kept of the same text,
+     * or else a new one altering the [former] one, if any, for the [reason].
+     */
+    private suspend fun hostConstitution(text: String, model: String, former: Constitution?, reason: String): Constitution =
+        constitutions.constitutions(model).lastOrNull { it.text == text }
+            ?: constitutions.keep(Constitution(text, model, alters = former?.id, reason = former?.let { reason })).also {
+                logger.info { "Kept constitution ${it.id} of the host, meant for $model, altering ${it.alters}: ${it.reason}" }
+            }
 
     /**
      * Delivers the output of the rested [unfolding] to its invoker, see [Cogitation.output],
@@ -411,6 +487,11 @@ class HarnessHost(
         runtime.invoked.forEach { it.job.cancel() }
         val parent = unfolding.parent
         val invocation = unfolding.invocation
+        // the computer started for it, reached by no other cogitation, stopped before its invoker unfolds further
+        invocation?.computer?.let { computer ->
+            logger.info { "[${unfolding.id}] Stopping computer ${computer.id} of type ${computer.type}" }
+            runtime.computers.stop(computer)
+        }
         val now = Clock.System.now()
         if (parent == null || invocation == null) {
             runtime.rested.complete(Enunciation(
@@ -485,7 +566,8 @@ class HarnessHost(
                 initiated = initiated,
                 finalized = Clock.System.now(),
                 phenomena = phenomena,
-                inference = inference
+                // stamped as the harness stamps it, so that an enunciated inference is told apart from a discarded one
+                inference = inference?.copy(constitution = cogitation.constitution.id)
             )
             logger.info {
                 "[$id] Inferred in ${Clock.System.now() - initiated}: ${phenomena.kinds()}" +
@@ -515,6 +597,8 @@ class HarnessHost(
             }
             reverse()
         }
+
+        override suspend fun constitutions(model: String?): List<Constitution> = constitutions.constitutions(model)
 
         override suspend fun readText(phenomenon: Phenomenon, vararg lines: IntRange): String =
             contents.readText(phenomenon, lines.toList())

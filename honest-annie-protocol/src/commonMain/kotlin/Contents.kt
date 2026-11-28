@@ -19,7 +19,7 @@
 package com.xemantic.annie
 
 /**
- * The content of the texts, data and monologues of cogitations, see [Phenomenon.Text], [Phenomenon.Data] and [Phenomenon.Monologue],
+ * The content of the texts, data, monologues and skills of cogitations, see [Phenomenon.Text], [Phenomenon.Data], [Phenomenon.Monologue] and [Phenomenon.Skill],
  * addressed by its ref, the SHA-256 of the content, see [refOf], so that the same content is kept once,
  * and never changes once kept: the phenomena carry only the ref, the cogitations being recalled without their content,
  * which is read on demand, see [Metacognition.readText].
@@ -58,6 +58,10 @@ fun Contents.monologue(text: String, id: String = randomId()): Phenomenon.Monolo
     return Phenomenon.Monologue(ref = keep(content), length = text.length, lines = text.lineCount, id = id)
 }
 
+/** The [Phenomenon.Skill] of the [name], its [document] being the content kept. */
+fun Contents.skill(name: String, document: String): Phenomenon.Skill =
+    Phenomenon.Skill(name = name, ref = keep(document.encodeToByteArray()))
+
 /** The [Phenomenon.Data] of the [bytes], whose content is kept. */
 fun Contents.data(bytes: ByteArray, contentType: String): Phenomenon.Data =
     Phenomenon.Data(ref = keep(bytes), size = bytes.size.toLong(), contentType = contentType)
@@ -93,6 +97,7 @@ val Phenomenon.ref: String? get() = when (this) {
     is Phenomenon.Text -> ref
     is Phenomenon.Data -> ref
     is Phenomenon.Monologue -> ref
+    is Phenomenon.Skill -> ref
     else -> null
 }
 
@@ -104,6 +109,7 @@ fun Phenomenon.textOf(content: ByteArray?, lines: List<IntRange> = emptyList()):
     val text = when (this) {
         is Phenomenon.Text -> checkNotNull(content) { "No content of $ref" }.decodeToString()
         is Phenomenon.Monologue -> checkNotNull(content) { "No content of $ref" }.decodeToString()
+        is Phenomenon.Skill -> checkNotNull(content) { "No content of $ref" }.decodeToString()
         is Phenomenon.Data -> try {
             checkNotNull(content) { "No content of $ref" }.decodeToString(throwOnInvalidSequence = true)
         } catch (e: CharacterCodingException) {
@@ -119,7 +125,7 @@ fun Phenomenon.textOf(content: ByteArray?, lines: List<IntRange> = emptyList()):
 
 /** The content of this phenomenon as bytes, see [Metacognition.readBytes], given the [content] of its [ref], if it has one. */
 fun Phenomenon.bytesOf(content: ByteArray?): ByteArray = when (this) {
-    is Phenomenon.Text, is Phenomenon.Data, is Phenomenon.Monologue -> checkNotNull(content) { "No content of $ref" }
+    is Phenomenon.Text, is Phenomenon.Data, is Phenomenon.Monologue, is Phenomenon.Skill -> checkNotNull(content) { "No content of $ref" }
     else -> textOf(null).encodeToByteArray()
 }
 

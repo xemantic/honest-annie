@@ -22,7 +22,8 @@ import com.xemantic.annie.Agency
 
 /**
  * A skill a cogitation can use, see [Agency.use]: listed in its constitution by its [name] and [description],
- * telling when to use it, while its [document] is perceived once it is used.
+ * telling when to use it, while its [document] is perceived once it is used, as a [com.xemantic.annie.Phenomenon.Skill],
+ * so that the constitution of a cogitation stays the same, whichever skills it uses.
  */
 data class Skill(
     val name: String,
@@ -62,20 +63,13 @@ fun skillOf(markdown: String): Skill {
     )
 }
 
-/**
- * The skills of these [names], one per line, by its name and description, or `none` when there are none,
- * the ones [used] from the start told so, and followed by their documents, titled under the heading of the skills of a constitution.
- */
-fun List<Skill>.listed(names: List<String>, used: List<String> = emptyList()): String {
-    val skills = filter { it.name in names }
-    val listed = skills.joinToString("\n") { "- `${it.name}`: ${it.description}" + if (it.name in used) " (used)" else "" }
-    val documents = skills.filter { it.name in used }.map { it.document.replaceFirst(Regex("^# "), "### ") }
-    return (listOf(listed.ifEmpty { "none" }) + documents).joinToString("\n\n")
-}
+/** The skills of these [names], one per line, by its name and description, or `none` when there are none. */
+fun List<Skill>.listed(names: List<String>): String =
+    filter { it.name in names }.joinToString("\n") { "- `${it.name}`: ${it.description}" }.ifEmpty { "none" }
 
-/** The [constitution] with its [SKILLS_PLACEHOLDER] replaced with the [skills] of these [names], the [used] ones told so, see [listed]. */
-fun skillsListed(constitution: String, skills: List<Skill>, names: List<String>, used: List<String> = emptyList()): String =
-    constitution.replace(SKILLS_PLACEHOLDER, skills.listed(names, used))
+/** The [constitution] with its [SKILLS_PLACEHOLDER] replaced with the [skills] of these [names], see [listed]. */
+fun skillsListed(constitution: String, skills: List<Skill>, names: List<String>): String =
+    constitution.replace(SKILLS_PLACEHOLDER, skills.listed(names))
 
 private fun skillResource(path: String): String? =
     Agency::class.java.getResource("/skills/$path")?.readText()

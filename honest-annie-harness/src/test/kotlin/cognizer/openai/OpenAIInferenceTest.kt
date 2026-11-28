@@ -30,6 +30,7 @@ import com.openai.models.chat.completions.ChatCompletion
 import com.openai.models.responses.Response
 import com.xemantic.annie.Actant
 import com.xemantic.annie.Cogitation
+import com.xemantic.annie.Constitution
 import com.xemantic.annie.Enunciation
 import com.xemantic.annie.Inference
 import com.xemantic.annie.Edit
@@ -72,7 +73,7 @@ class OpenAIInferenceTest {
 
     /** A cogitation whose intent, expressed after a text, was executed, responded with text and an image. */
     private val executed = Cogitation(
-        constitution = "constitution",
+        constitution = Constitution("constitution", "test-model"),
         enunciations = listOf(
             Enunciation(
                 actant = Actant(type = Actant.Type.HUMAN, name = "user"),
@@ -100,7 +101,7 @@ class OpenAIInferenceTest {
             "42\n\n<annie:data content-type=\"image/png\" size=\"70\"/>"
 
     private fun cogitation(vararg phenomena: Phenomenon) = Cogitation(
-        constitution = "constitution",
+        constitution = Constitution("constitution", "test-model"),
         enunciations = listOf(
             Enunciation(
                 actant = Actant(type = Actant.Type.HUMAN, name = "user"),
@@ -176,7 +177,7 @@ class OpenAIInferenceTest {
         val inference = OpenAIInference(contents = testContents, client = client, model = "glm-5.3-flash")
 
         // when
-        val body = json(inference.chatRequest(cogitation().copy(constitution = ""))._body())
+        val body = json(inference.chatRequest(cogitation().copy(constitution = Constitution("", "test-model")))._body())
 
         // then
         assert(body["messages"] == json("""
@@ -190,7 +191,7 @@ class OpenAIInferenceTest {
         val inference = OpenAIInference(contents = testContents, client = client, model = "gpt-6", responses = true)
 
         // when
-        val body = json(inference.responseRequest(cogitation().copy(constitution = ""))._body())
+        val body = json(inference.responseRequest(cogitation().copy(constitution = Constitution("", "test-model")))._body())
 
         // then
         assert(body["instructions"] == null)

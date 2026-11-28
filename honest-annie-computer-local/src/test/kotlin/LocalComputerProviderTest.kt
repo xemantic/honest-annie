@@ -19,6 +19,7 @@
 package com.xemantic.annie.computer.local
 
 import com.xemantic.annie.Cogitation
+import com.xemantic.annie.Constitution
 import com.xemantic.annie.Computer
 import com.xemantic.annie.InMemoryContents
 import com.xemantic.annie.IntentContext
@@ -43,7 +44,7 @@ class LocalComputerProviderTest {
 
     private val contents = InMemoryContents()
 
-    private val context = IntentContext(Cogitation(constitution = "", enunciations = emptyList()), ancestorCogitations = emptyList(), contents = contents)
+    private val context = IntentContext(Cogitation(constitution = Constitution("", "test-model"), enunciations = emptyList()), ancestorCogitations = emptyList(), contents = contents)
 
     private val pid = Phenomenon.Intent(script = "ProcessHandle.current().pid()")
 

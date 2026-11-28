@@ -19,6 +19,7 @@
 package com.xemantic.annie.executor
 
 import com.xemantic.annie.Execution
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -37,11 +38,11 @@ import kotlin.time.Duration
  */
 fun executeProcess(
     command: List<String>,
-    input: String? = null,
+    stdin: ByteArray? = null,
     directory: String? = null,
     environment: Map<String, String> = emptyMap(),
     timeout: Duration = Duration.INFINITE,
-    maxOutputLength: Int = Int.MAX_VALUE
+    maxOutputSize: Int = Int.MAX_VALUE
 ): Execution {
     val deadline = if (timeout.isInfinite()) null else System.nanoTime() + timeout.inWholeNanoseconds
     val process = ProcessBuilder(command)
@@ -51,13 +52,13 @@ fun executeProcess(
         }
         .start()
     try {
-        val stdout = Capture(process.inputStream, maxOutputLength)
-        val stderr = Capture(process.errorStream, maxOutputLength)
-        thread(isDaemon = true, name = "process input") {
+        val stdout = Capture(process.inputStream, maxOutputSize)
+        val stderr = Capture(process.errorStream, maxOutputSize)
+        thread(isDaemon = true, name = "process stdin") {
             try {
-                process.outputStream.use { stream -> input?.let { stream.write(it.toByteArray()) } }
+                process.outputStream.use { stream -> stdin?.let { stream.write(it) } }
             } catch (_: IOException) {
-                // the process exited, or closed its input, without reading all of it
+                // the process exited, or closed its stdin, without reading all of it
             }
         }
         val exited = waitUntil(deadline) { process.waitFor(it, NANOSECONDS) }
@@ -66,7 +67,8 @@ fun executeProcess(
         return Execution(
             exitCode = if (exited) process.exitValue() else null,
             stdout = stdout.text,
-            stderr = stderr.text
+            stderr = stderr.text,
+            stdoutBytes = stdout.bytes
         )
     } finally {
         // the descendants first, as they cannot be reached once the process is destroyed
@@ -79,31 +81,35 @@ fun executeProcess(
 private inline fun waitUntil(deadline: Long?, wait: (nanos: Long) -> Boolean): Boolean =
     wait(if (deadline == null) Long.MAX_VALUE else (deadline - System.nanoTime()).coerceAtLeast(0))
 
-/** The text read from the [stream] by a thread of its own, truncated to [maxLength] characters. */
-private class Capture(stream: InputStream, private val maxLength: Int) {
+/** The bytes read from the [stream] by a thread of its own, truncated to [maxSize]. */
+private class Capture(stream: InputStream, private val maxSize: Int) {
 
-    private val captured = StringBuilder()
+    private val captured = ByteArrayOutputStream()
 
     private var truncated = 0L
 
     /** Counted down once the [stream] is read to its end. */
     val read = CountDownLatch(1)
 
+    val bytes: ByteArray get() = synchronized(this) { captured.toByteArray() }
+
+    /** The [bytes] decoded as UTF-8, telling how many more were truncated. */
     val text: String get() = synchronized(this) {
-        if (truncated == 0L) captured.toString() else "$captured\n[$truncated more characters truncated]"
+        val text = captured.toString(Charsets.UTF_8)
+        if (truncated == 0L) text else "$text\n[$truncated more bytes truncated]"
     }
 
     init {
         thread(isDaemon = true, name = "process output") {
             try {
-                stream.bufferedReader().use { reader ->
-                    val buffer = CharArray(8192)
+                stream.use { input ->
+                    val buffer = ByteArray(8192)
                     while (true) {
-                        val count = reader.read(buffer)
+                        val count = input.read(buffer)
                         if (count < 0) break
                         synchronized(this) {
-                            val kept = count.coerceAtMost(maxLength - captured.length)
-                            captured.appendRange(buffer, 0, kept)
+                            val kept = count.coerceAtMost(maxSize - captured.size())
+                            captured.write(buffer, 0, kept)
                             truncated += count - kept
                         }
                     }

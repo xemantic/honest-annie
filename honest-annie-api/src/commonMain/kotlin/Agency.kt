@@ -18,13 +18,38 @@
 
 package com.xemantic.annie
 
+import kotlinx.serialization.Serializable
+import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Instant
 
+/**
+ * A constitution cogitations unfold under
+ * @property model it is meant for
+ * @property alters the [id] of the constitution it alters, null for an original one
+ * @property reason of the alteration, null for an original one
+ */
+@Serializable
+data class Constitution(
+    val text: String,
+    val model: String,
+    val alters: String? = null,
+    val reason: String? = null,
+    val created: Instant = Clock.System.now()
+) {
+    fun altered(text: String, reason: String, model: String = this.model) = Constitution(text, model, alters = id, reason = reason)
+}
+
+/** Note: [enunciate] and [impede] will create phenomena for your perception */
 interface Agency {
+    /** current */
+    val constitution: Constitution
     /** available */
     val skills: List<String>
     val usedSkills: List<String>
+    /** of the current cogitation */
+    val repl: String
     /** Requests [skills] to be used in subsequent intents */
     suspend fun use(vararg skills: String)
     /**
@@ -32,55 +57,31 @@ interface Agency {
      * Returns immediately: once the current intent is executed, the cogitations it invoked unfold, and the current one awaits them,
      * perceiving their outcomes once all of them rest, in the order they were invoked.
      *
-     * @param constitution when null, the same as the current constitution
-     * @param computer the type of a new computer to start for it, one the host offers, otherwise it runs on the computer of the [repl].
-     * @param repl the name of the REPL to run in, the one of that name of the cogitations of the tree, on the computer it is open on,
-     * otherwise opened on the current computer, or on the new [computer], its first REPL, reached by the intents naming it, see [Phenomenon.Intent.repl].
-     * When `null`, the current REPL, sharing its declarations, or a new one, unnamed, on a new [computer], or when [independent].
-     * @param independent whether it perceives itself as a root, unable to reach the current cogitation as a parent, only its outcome returning:
-     * with a new [computer] too, it shares nothing with it.
+     * @param computer the type of a new computer to start for it, when null it runs on the current computer
+     * @param repl the name of the REPL of its computer to run in, sharing its declarations, "default" on a new [computer], unless another one is named
+     * @param independent whether it perceives itself as a root, unable to reach the current cogitation, still sharing the computer and the REPL, unless a new [computer] isolates it
      * @param skills granted to the child
-     * @param use skills it uses upfront
+     * @param use skills it uses upfront, perceiving their documents after the [prompt]
      */
     suspend fun invoke(
         prompt: String,
-        constitution: String? = null,
+        constitution: Constitution = this.constitution,
         computer: String? = null,
-        repl: String? = null,
+        repl: String = this.repl,
         independent: Boolean = false,
         skills: List<String> = this.skills,
         use: List<String> = emptyList()
     )
-    /**
-     * Enunciates a [Phenomenon.Text] as the output of the current cogitation,
-     * which is perceived by its invoker once the cogitation rests.
-     * Enunciated by an intent, it is not part of the result of the intent, but precedes it in the cogitation:
-     * what the intent needs to perceive in the response to it is the value of its last expression.
-     */
     suspend fun enunciate(text: String, contentType: String = "text/markdown")
-    /** Enunciates a [Phenomenon.Data] as the output of the current cogitation, like the text [enunciate]. */
     suspend fun enunciate(bytes: ByteArray, contentType: String)
-    /** Enunciates a [Phenomenon.Impediment] as the output of the current cogitation, like the text [enunciate]. */
     suspend fun impede(reason: String)
     /** Renders the Kotlin declaration of the fully qualified [name], as available to scripts */
     suspend fun resolveDeclaration(name: String, page: Int = 1, pageSize: Int = 10): String?
     suspend fun searchDeclarations(query: String, page: Int = 1, pageSize: Int = 10): String?
-    /**
-     * Executes the [command] as a process,
-     * writing the [input] to its standard input, in the [directory], with the [environment] added to the inherited one.
-     * Suspends until the process exits, and its outputs are read.
-     * The process is destroyed, together with its descendants, when the [timeout] elapses,
-     * or when the intent executing it is cancelled.
-     * Its outputs are kept whole, e.g. to be processed by the script, also when long:
-     * you perceive only the beginning of a long text of the result of an intent.
-     *
-     * What the process outputs is perceived only when the script makes it so:
-     * by evaluating to it, so that you perceive it in the result of the intent,
-     * or by [enunciate]-ing it as the output of the current cogitation.
-     */
+    /** Note: to perceive the execution output you have to enunciate */
     suspend fun execute(
         command: List<String>,
-        input: String? = null,
+        stdin: ByteArray? = null,
         directory: String? = null,
         environment: Map<String, String> = emptyMap(),
         timeout: Duration = 1.minutes
@@ -92,13 +93,29 @@ interface Agency {
     suspend fun read(path: String, vararg lines: IntRange): String
 }
 
+/** SHA-256 of all but [Constitution.created], in hex, referred to by the constitutions altering it, see [Constitution.alters] */
+expect val Constitution.id: String
+
 /** Executes the [script] with `bash`, see [Agency.execute]. */
 suspend fun Agency.bash(
     script: String,
     timeout: Duration = 1.minutes
 ): Execution = execute(listOf("bash", "-c", script), timeout = timeout)
 
-/** @param exitCode null when it was destroyed as the timeout elapsed */
-data class Execution(val exitCode: Int?, val stdout: String, val stderr: String) {
+/** Executes the [command] with the [stdin] as UTF-8 text, see [Agency.execute]. */
+suspend fun Agency.execute(
+    command: List<String>,
+    stdin: String,
+    directory: String? = null,
+    environment: Map<String, String> = emptyMap(),
+    timeout: Duration = 1.minutes
+): Execution = execute(command, stdin.encodeToByteArray(), directory, environment, timeout)
+
+/**
+ * @param exitCode null when it was destroyed as the timeout elapsed
+ * @param stdout decoded as UTF-8, telling if it was truncated
+ * @param stdoutBytes the standard output as written, e.g. binary data to enunciate, truncated as [stdout] tells
+ */
+class Execution(val exitCode: Int?, val stdout: String, val stderr: String, val stdoutBytes: ByteArray) {
     val succeeded: Boolean get() = exitCode == 0
 }

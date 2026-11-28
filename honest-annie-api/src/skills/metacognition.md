@@ -10,6 +10,10 @@ and `metacognition.ancestorCogitations()` the cogitations from the root to the o
 Its functions suspend, like the ones of `agency`,
 so that a lambda passed to a function which is not inline, e.g. `joinToString`, cannot call them: `map` first, e.g. `texts.map { metacognition.readText(it) }.joinToString()`.
 
+`metacognition.constitutions(model)` lists every constitution the host keeps for the model, e.g. `agency.constitution.model`,
+the original ones and the alterations, each referring to the one it alters by its `id`, with the reason for it,
+e.g. to compare the outcomes of cogitations invoked under them, or to invoke one again.
+
 A text cut beyond 30,000 characters in a result you perceived is read whole, or by ranges of its lines, by `metacognition.readText`, the cut telling where the text is.
 
 The outcomes of the cogitations you invoked are part of `metacognition.cogitation()` in your next intent,

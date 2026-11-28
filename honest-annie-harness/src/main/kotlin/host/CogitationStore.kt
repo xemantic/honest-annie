@@ -34,15 +34,15 @@ import kotlin.time.Instant
  * @property id the id of the [invocation] which started it, the one of the first enunciation of its cogitation, a random one for a root.
  * @property parent the id of the unfolding whose [invocation] started this one, `null` for a root.
  * @property invoked the cogitations invoked by the intents of this one, in their order.
+ * @property template the constitution of the [cogitation] before the host filled in its placeholders, e.g. its skills,
+ * filled in again for the cogitations invoked under it, `null` when it was given whole, e.g. altered by a script.
  * @property outcomes the responses to the [invoked] cogitations which rested, kept until all of them do,
  * to be appended to the [cogitation] together, in the order of their invocations.
- * @property constitution the constitution of the [cogitation] before the host filled in its placeholders, e.g. its skills,
- * inherited by the cogitations it invokes, `null` when it is the one of the [cogitation].
  */
 data class Unfolding(
     val id: String,
     val cogitation: Cogitation,
-    val constitution: String? = null,
+    val template: String? = null,
     val parent: String? = null,
     val invocation: Invocation? = null,
     val invoked: List<Invocation> = emptyList(),
