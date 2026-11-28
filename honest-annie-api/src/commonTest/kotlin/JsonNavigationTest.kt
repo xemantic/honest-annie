@@ -26,8 +26,7 @@ import kotlin.test.assertFailsWith
 
 class JsonNavigationTest {
 
-    private val gene: JsonElement = Json.parseToJsonElement(
-        """
+    private val gene: JsonElement = Json.parseToJsonElement("""
         {
           "id": "ENSG00000115263",
           "start": 162142877,
@@ -38,62 +37,36 @@ class JsonNavigationTest {
             {"id": "ENST2", "is_canonical": true, "Translation": {"id": "ENSP2", "length": 180}}
           ]
         }
-        """
-    )
+    """.trimIndent())
 
     @Test
     fun `should navigate JSON by keys and indices`() {
-        // when
-        val translation = gene["Transcript"][1]["Translation"]["id"].string
-
-        // then
-        assert(translation == "ENSP2")
+        assert(gene["Transcript"][1]["Translation"]["id"].string == "ENSP2")
     }
 
     @Test
     fun `should read primitives of JSON`() {
-        // when
-        val start = gene["start"].long
-        val length = gene["length"].double
-        val translationLength = gene["Transcript"][1]["Translation"]["length"].int
-        val canonical = gene["Transcript"][1]["is_canonical"].boolean
-
-        // then
-        assert(start == 162142877L)
-        assert(length == 9527.5)
-        assert(translationLength == 180)
-        assert(canonical)
+        assert(gene["start"].long == 162142877L)
+        assert(gene["length"].double == 9527.5)
+        assert(gene["Transcript"][1]["Translation"]["length"].int == 180)
+        assert(gene["Transcript"][1]["is_canonical"].boolean)
     }
 
     @Test
     fun `should iterate JSON array as list`() {
-        // when
-        val canonical = gene["Transcript"].list.first { it["is_canonical"].boolean }["id"].string
-
-        // then
-        assert(canonical == "ENST2")
+        assert(gene["Transcript"].list.first { it["is_canonical"].boolean }["id"].string == "ENST2")
     }
 
     @Test
     fun `should list keys of JSON object`() {
-        // when
-        val keys = gene["Transcript"][1].keys
-
-        // then
-        assert(keys == setOf("id", "is_canonical", "Translation"))
+        assert(gene["Transcript"][1].keys == setOf("id", "is_canonical", "Translation"))
     }
 
     @Test
     fun `should get null for absent or null value of optional key`() {
-        // when
-        val absent = gene["Transcript"][0].getOrNull("Translation")
-        val nullValue = gene.getOrNull("description")
-        val present = gene["Transcript"][1].getOrNull("Translation")?.get("id")?.string
-
-        // then
-        assert(absent == null)
-        assert(nullValue == null)
-        assert(present == "ENSP2")
+        assert(gene["Transcript"][0].getOrNull("Translation") == null)
+        assert(gene.getOrNull("description") == null)
+        assert(gene["Transcript"][1].getOrNull("Translation")?.get("id")?.string == "ENSP2")
     }
 
     @Test

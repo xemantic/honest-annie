@@ -98,7 +98,7 @@ class ContentsTest {
         val failure = assertFailsWith<IllegalArgumentException> { contents.readText(data) }
 
         // then
-        assert(failure.message!!.contains("agency.readBytes"))
+        assert(failure.message!!.contains("metacognition.readBytes"))
     }
 
     @Test

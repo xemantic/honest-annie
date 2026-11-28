@@ -28,7 +28,7 @@ import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.json.Json
 
 /**
- * The HTTP client of every cogitation of the JVM, see [com.xemantic.annie.Agency.http],
+ * The HTTP client of every cogitation of the JVM, see `http` of the scripts,
  * created on first use, and shared, as a client is safe to use concurrently, and keeps its connections for reuse.
  * It is never closed, its threads being daemons not keeping the JVM alive.
  */

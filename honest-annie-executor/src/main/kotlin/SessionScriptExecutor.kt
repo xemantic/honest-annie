@@ -21,6 +21,7 @@ package com.xemantic.annie.executor
 import com.xemantic.annie.Agency
 import com.xemantic.annie.Cogitation
 import com.xemantic.annie.InMemoryContents
+import com.xemantic.annie.Metacognition
 import com.xemantic.annie.ExecutedIntent
 import com.xemantic.annie.Execution
 import com.xemantic.annie.Invocation
@@ -55,9 +56,13 @@ import kotlin.time.Duration.Companion.minutes
  * e.g. installing Jep.
  *
  * What an intent does on the computer of the executor, it does through the agency of the executor,
- * not the one of the host: it executes processes, resolves the declarations of the [introspector],
+ * while it perceives its cogitation through the metacognition of the host: it executes processes, resolves the declarations of the [introspector],
  * the classpath of the scripts being the one of the executor, and requests by the [http] client,
  * so that the host and the executor can be processes of their own, even on other machines.
+ *
+ * What a skill provides to the scripts, e.g. `http`, is declared to the session once a cogitation of the intents used the skill,
+ * see [SKILL_DECLARATIONS], reaching it through the [SessionSkills] of the agency of the session,
+ * which refuses it to the scripts of a cogitation which did not use it, e.g. one sharing the session with its invoker.
  */
 class SessionScriptExecutor(
     private val preparePython: () -> Unit = {},
@@ -72,7 +77,7 @@ class SessionScriptExecutor(
             capturingOutput(Interpreter()).apply { exec(SPLIT_CELL) }
         } catch (e: Exception) {
             throw IllegalStateException(
-                "agency.python is unavailable, as the Python environment of the harness cannot be prepared:\n" +
+                "python is unavailable, as the Python environment of the harness cannot be prepared:\n" +
                     "${e.message}\n" +
                     "Meanwhile run Python as a process, e.g. agency.execute(listOf(\"python3\", file)), " +
                     "which keeps nothing between intents, and whose result is only what it prints.",
@@ -81,7 +86,7 @@ class SessionScriptExecutor(
         }
     }
 
-    /** The Python of the intents, see [Agency.python], forwarding to the [interpreter]. */
+    /** The Python of the intents, see [Python], forwarding to the [interpreter]. */
     val python: Python = object : Python {
         override suspend fun invoke(code: String): Any? = interpreter.value(code)
         override suspend fun set(name: String, value: Any?) {
@@ -89,7 +94,7 @@ class SessionScriptExecutor(
         }
     }
 
-    private val agency = SwitchedAgency()
+    private val agency = SwitchedAgency(python, http)
 
     private val session = lazy {
         ScriptSession { provide<Agency>("agency", agency) }
@@ -98,15 +103,23 @@ class SessionScriptExecutor(
     // whether the API of annie is imported into the session, see DEFAULT_IMPORTS
     private var imported = false
 
+    // the skills whose provisions are declared to the session, see SKILL_DECLARATIONS
+    private val declared = HashSet<String>()
+
     override suspend fun executeScript(
         intent: Phenomenon.Intent,
-        agency: Agency
+        metacognition: Metacognition,
+        usedSkills: Set<String>,
+        skills: List<String>
     ): ExecutedIntent {
         // what the intent creates, sent along its result, see ExecutedIntent.contents
         val contents = InMemoryContents()
         val executed = when (intent.language) {
-            Phenomenon.Intent.Language.KOTLIN -> kotlin(intent.script, intent.timeout, agency, contents)
-            Phenomenon.Intent.Language.PYTHON -> ExecutedIntent(python(intent.script, intent.timeout, contents))
+            Phenomenon.Intent.Language.KOTLIN -> kotlin(intent.script, intent.timeout, metacognition, usedSkills, skills, contents)
+            Phenomenon.Intent.Language.PYTHON -> ExecutedIntent(
+                if ("python" !in usedSkills) listOf(Phenomenon.Impediment(notUsed("python")))
+                else python(intent.script, intent.timeout, contents)
+            )
             Phenomenon.Intent.Language.BASH -> ExecutedIntent(bash(intent.script, intent.timeout ?: 1.minutes, contents))
         }
         return executed.copy(contents = contents.of(executed.result + executed.output))
@@ -115,16 +128,25 @@ class SessionScriptExecutor(
     private suspend fun kotlin(
         script: String,
         timeout: Duration?,
-        agency: Agency,
+        metacognition: Metacognition,
+        usedSkills: Set<String>,
+        skills: List<String>,
         contents: InMemoryContents
     ): ExecutedIntent {
-        val collecting = ExecutorAgency(agency, this, introspector, http, contents)
-        this.agency.current = collecting
+        val collecting = ExecutorAgency(this, introspector, contents, skills, usedSkills)
+        agency.current = collecting
+        agency.currentMetacognition = metacognition
+        agency.used = usedSkills
         val result: ScriptResult? = try {
             if (!imported) {
                 val imports = session.value.execute(DEFAULT_IMPORTS)
                 check(imports !is ScriptResult.Error) { "Cannot import the API of annie: ${(imports as ScriptResult.Error).message}" }
                 imported = true
+            }
+            SKILL_DECLARATIONS.filterKeys { it in usedSkills && it !in declared }.forEach { (skill, declaration) ->
+                val declared = session.value.execute(declaration)
+                check(declared !is ScriptResult.Error) { "Cannot declare the skill $skill: ${(declared as ScriptResult.Error).message}" }
+                this.declared += skill
             }
             if (timeout == null) session.value.execute(script) else withTimeoutOrNull(timeout) { session.value.execute(script) }
         } finally {
@@ -159,7 +181,12 @@ class SessionScriptExecutor(
                     )
                 })
         }
-        return ExecutedIntent(result = phenomena, output = collecting.output.toList(), invoked = collecting.invoked.toList())
+        return ExecutedIntent(
+            result = phenomena,
+            output = collecting.output.toList(),
+            invoked = collecting.invoked.toList(),
+            skills = collecting.using.toList()
+        )
     }
 
     /**
@@ -205,8 +232,8 @@ class SessionScriptExecutor(
             executeProcess(listOf("bash", "-c", script), timeout = timeout, maxOutputLength = MAX_PROCESS_OUTPUT_LENGTH)
         }
         val text = listOfNotNull(
-            execution.output.trimEnd().ifEmpty { null },
-            execution.error.trimEnd().ifEmpty { null }?.let { "standard error:\n$it" },
+            execution.stdout.trimEnd().ifEmpty { null },
+            execution.stderr.trimEnd().ifEmpty { null }?.let { "standard error:\n$it" },
             execution.exitCode?.let { "exit code: $it" } ?: "destroyed as its timeout of $timeout elapsed"
         ).joinToString("\n")
         return listOf(contents.text(text.digest(""), "text/plain"))
@@ -411,19 +438,19 @@ internal const val UNSUPPORTED_ESCAPE_HINT: String =
         "where a backslash is itself, and only `${'$'}${'$'}` interpolates."
 
 /**
- * The agency of an intent: the [agency] of the host, keeping what the intent invokes as its [invoked] cogitations,
+ * The agency of an intent, keeping what the intent invokes as its [invoked] cogitations,
  * and what it enunciates as its [output], within the cogitation of the intent, and acting on the computer of the [executor] itself:
- * its Python, its processes, the declarations of its [introspector], and its [http] client.
+ * its processes, and the declarations of its [introspector].
  * Sealed once the intent is executed, so that a thread or a coroutine the intent left running
  * acts no more on the computer, as the host no longer awaits it.
  */
 private class ExecutorAgency(
-    private val agency: Agency,
     private val executor: SessionScriptExecutor,
     private val introspector: KotlinIntrospector,
-    override val http: HttpClient,
-    private val contents: InMemoryContents
-) : Agency by agency {
+    private val contents: InMemoryContents,
+    override val skills: List<String>,
+    private val used: Set<String>
+) : Agency {
 
     @Volatile
     private var sealed = false
@@ -436,21 +463,42 @@ private class ExecutorAgency(
         check(!sealed) { "The intent is executed, its agency cannot be used anymore" }
     }
 
-    override val python: Python get() = executor.python
-
     val invoked = CopyOnWriteArrayList<Invocation>()
 
     val output = CopyOnWriteArrayList<Phenomenon>()
+
+    /** The skills the intent uses, in their order, see [use]. */
+    val using = CopyOnWriteArrayList<String>()
+
+    override val usedSkills: List<String> get() = (used + using).distinct()
+
+    private fun checkCanUse(skills: Collection<String>) {
+        val unknown = skills - this.skills.toSet()
+        require(unknown.isEmpty()) {
+            "No skill ${unknown.joinToString()} can be used by this cogitation, only: ${this.skills.joinToString().ifEmpty { "none" }}"
+        }
+    }
+
+    // their documents responded by the harness
+    override suspend fun use(vararg skills: String) {
+        checkNotSealed()
+        checkCanUse(skills.toList())
+        using += skills
+    }
 
     override suspend fun invoke(
         prompt: String,
         constitution: String?,
         computer: String?,
         repl: String?,
-        independent: Boolean
+        independent: Boolean,
+        skills: List<String>,
+        use: List<String>
     ) {
         checkNotSealed()
-        invoked += invocation(prompt, constitution, computer, repl, independent)
+        // the host refuses them too, as it knows the skills of the cogitation
+        checkCanUse(skills + use)
+        invoked += invocation(prompt, constitution, computer, repl, independent, skills, use)
     }
 
     // refused once sealed, as the output of the intent is already returned to the harness
@@ -493,28 +541,67 @@ private class ExecutorAgency(
 }
 
 /**
- * The [Agency] provided to a [ScriptSession], whose properties are fixed when it is created,
- * acting as the [current] agency, the one of the script being executed.
+ * What the skills provide to the scripts, declared to their session once a cogitation of its intents used the skill, see [SKILL_DECLARATIONS],
+ * each refusing the scripts of a cogitation which did not use it.
  */
-internal class SwitchedAgency : Agency {
+interface SessionSkills {
+    val metacognition: Metacognition
+    val python: Python
+    val http: HttpClient
+}
+
+/**
+ * The [Agency] provided to a [ScriptSession], whose properties are fixed when it is created,
+ * acting as the [current] agency, the one of the script being executed,
+ * and providing what the skills [used] by its cogitation provide, see [SessionSkills].
+ */
+internal class SwitchedAgency(
+    private val providedPython: Python,
+    private val providedHttp: HttpClient
+) : Agency, SessionSkills {
 
     @Volatile
     lateinit var current: Agency
 
-    override suspend fun cogitation(): Cogitation = current.cogitation()
-    override suspend fun ancestorCogitations(): List<Cogitation> = current.ancestorCogitations()
-    override val python: Python get() = current.python
-    override val http: HttpClient get() = current.http
+    /** The metacognition of the cogitation of the script being executed. */
+    @Volatile
+    lateinit var currentMetacognition: Metacognition
 
-    override suspend fun invoke(prompt: String, constitution: String?, computer: String?, repl: String?, independent: Boolean) =
-        current.invoke(prompt, constitution, computer, repl, independent)
+    @Volatile
+    var used: Set<String> = emptySet()
+
+    private fun <T> provided(skill: String, value: T): T {
+        check(skill in used) { notUsed(skill) }
+        return value
+    }
+
+    override val skills: List<String> get() = current.skills
+
+    override val usedSkills: List<String> get() = current.usedSkills
+
+    override val metacognition: Metacognition get() = provided("metacognition", currentMetacognition)
+
+    override val python: Python get() = provided("python", providedPython)
+
+    override val http: HttpClient get() = provided("http", providedHttp)
+
+    override suspend fun use(vararg skills: String) = current.use(*skills)
+
+    override suspend fun invoke(
+        prompt: String,
+        constitution: String?,
+        computer: String?,
+        repl: String?,
+        independent: Boolean,
+        skills: List<String>,
+        use: List<String>
+    ) = current.invoke(prompt, constitution, computer, repl, independent, skills, use)
 
     override suspend fun enunciate(text: String, contentType: String) = current.enunciate(text, contentType)
 
     override suspend fun enunciate(bytes: ByteArray, contentType: String) = current.enunciate(bytes, contentType)
 
     override suspend fun impede(reason: String) = current.impede(reason)
-
 
     override suspend fun resolveDeclaration(name: String, page: Int, pageSize: Int) =
         current.resolveDeclaration(name, page, pageSize)
@@ -532,8 +619,19 @@ internal class SwitchedAgency : Agency {
 
     override suspend fun read(path: String, vararg lines: IntRange) = current.read(path, *lines)
 
-    override suspend fun readText(phenomenon: Phenomenon, vararg lines: IntRange) = current.readText(phenomenon, *lines)
-
-    override suspend fun readBytes(phenomenon: Phenomenon) = current.readBytes(phenomenon)
-
 }
+
+/** The impediment of a script using what the [skill] provides, the skill not used by its cogitation. */
+internal fun notUsed(skill: String): String =
+    "The skill $skill is not used by this cogitation: use it with `agency.use(\"$skill\")` in a Kotlin script, " +
+        "if it is one of `agency.skills`, see the constitution."
+
+/**
+ * The declarations of what each skill provides to the scripts, by the name of the skill,
+ * executed in the session before the first intent of a cogitation which used it, see [SessionSkills].
+ */
+private val SKILL_DECLARATIONS: Map<String, String> = mapOf(
+    "metacognition" to "val metacognition: Metacognition get() = (agency as com.xemantic.annie.executor.SessionSkills).metacognition",
+    "python" to "val python: Python get() = (agency as com.xemantic.annie.executor.SessionSkills).python",
+    "http" to "val http: io.ktor.client.HttpClient get() = (agency as com.xemantic.annie.executor.SessionSkills).http"
+)

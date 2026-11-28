@@ -445,7 +445,8 @@ class TurnsTest {
                 "<annie:text content-type=\"text/plain\"/>\nshort\n\n" +
                 "<annie:text content-type=\"text/plain\"/>\n" + long.take(30_000) +
                 "\n… 9 more characters omitted, of 3001 lines, read by " +
-                "`agency.readText(agency.cogitation().enunciations[2].phenomena[1], 3001..3001)` in a Kotlin script"
+                "`metacognition.readText(metacognition.cogitation().enunciations[2].phenomena[1], 3001..3001)` in a Kotlin script, " +
+                "once you use the `metacognition` skill"
         )))
     }
 

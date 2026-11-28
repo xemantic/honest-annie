@@ -60,18 +60,22 @@ see [DEVELOPMENT.md](DEVELOPMENT.md#markdown-soft-wrapping-in-the-ide) for how t
 - `ExecutorProcess` starts the executor with the JVM arguments of the harness, `-Xmx` included, so under Gradle tests it gets the 512 MB of the test worker:
   a test cognizer that never rests fills it with snippets in minutes, the executor exiting with an `OutOfMemoryError`, logged as a warning of `ExecutorProcess`, not as a failure of the protocol.
   Make every scripted cognizer of a test answer with text once its script goes unexpected.
+  A script using what a skill provides, e.g. `metacognition`, in a cogitation which did not use the skill, is refused, so a test cognizer always answering with it repeats it forever:
+  its cogitation uses the skill first, by `agency.use`, or the test gives it as used, by `Cogitation.usedSkills`.
 - `createPythonVenv` only checks that `.venv/bin/python` exists, so a `.venv` with no pip (see the Debian/Ubuntu note in [README.md](README.md#running)) is never recreated, and `installPythonPackages` fails with `No module named pip`.
 
-- Since xemantic-kotlin-script 0.3.0 cancelling an intent never interrupts the thread of its session, so an intent blocking it, e.g. in `Thread.sleep`, or in `agency.python`, runs to its end, and the next intents of the session wait for it.
+- Since xemantic-kotlin-script 0.3.0 cancelling an intent never interrupts the thread of its session, so an intent blocking it, e.g. in `Thread.sleep`, or in `python`, runs to its end, and the next intents of the session wait for it.
   `agency.execute` interrupts the thread itself, with `runInterruptible` in `ExecutorAgency`: wrap any blocking function of the agency the same way.
   A test cancelling a slow intent must make it suspend, e.g. in `delay`, or execute a process, or it hangs.
 - `ScriptSession` of xemantic-kotlin-script offers no default imports beyond `kotlinx.coroutines.*`, so `SessionScriptExecutor` imports annie's API in a snippet of its own before the first intent:
   the snippets of the intents are numbered from `snippet2`, which compilation errors name, so never assert on `snippet1`.
+  So does it declare what a skill provides, e.g. `val http get() = …`, in a snippet of its own once a cogitation used the skill, as the properties of a `ScriptSession` are fixed when it is created:
+  the numbers of the snippets of the intents shift then too.
 
 - A `Phenomenon.Text` or `Data` carries only the ref of its content, so one built without keeping its content, e.g. by `textOf` alone, fails once read, at the next inference, with `No content of sha256:… is kept`.
   `HarnessHost` defaults to a `Contents` of its own: a test, or `Main`, must give the host and the cognizer the same one, as the harness tests do with `testContents`.
 
-- `honest-annie-api` holds only what `generateConstitution` pastes into the constitutions, every line of it costing the context of each cognizer:
+- `honest-annie-api` holds only what `generateConstitution` pastes into the constitutions and the documents of the skills, every line of it costing the context of each cognizer:
   a function of the scripts whose body is more than a delegation is declared on `Agency` when it acts on the computer, e.g. `Agency.read`, implemented by the agency of the executor,
   and otherwise as an `expect` declaration, e.g. of `Json.kt`, its `actual` one in `implMain`, the source set shared by every target, the generator stripping the `expect` keyword.
   A class of the API whose implementation is hidden is an interface, e.g. `Appending`, `expect class` still being Beta.

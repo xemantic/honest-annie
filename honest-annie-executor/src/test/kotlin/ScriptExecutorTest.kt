@@ -36,7 +36,6 @@ import kotlin.io.path.readText
 import kotlin.io.path.writeText
 import kotlin.test.AfterTest
 import kotlin.test.Test
-import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Dispatchers
@@ -56,45 +55,25 @@ class ScriptExecutorTest {
         executor.close()
     }
 
-    /**
-     * [Agency] of the cogitation given, the content of its phenomena kept by the [contents],
-     * what an intent invokes and enunciates being kept by the executor.
-     */
-    private class TestAgency(
+    /** The skills loaded by the cogitation of the intents using what they provide. */
+    private val usedSkills = setOf("metacognition", "python", "http")
+
+    /** [Metacognition] of the cogitation given, the content of its phenomena kept by the [contents]. */
+    private class TestMetacognition(
         private val cogitation: Cogitation = Cogitation(constitution = "", enunciations = emptyList()),
         private val contents: Contents = InMemoryContents()
-    ) : Agency {
+    ) : Metacognition {
         override suspend fun cogitation() = cogitation
         override suspend fun ancestorCogitations(): List<Cogitation> = emptyList()
-        override suspend fun invoke(prompt: String, constitution: String?, computer: String?, repl: String?, independent: Boolean): Unit =
-            throw UnsupportedOperationException()
-        override suspend fun enunciate(text: String, contentType: String): Unit = throw UnsupportedOperationException()
-        override suspend fun enunciate(bytes: ByteArray, contentType: String): Unit = throw UnsupportedOperationException()
-        override suspend fun impede(reason: String): Unit = throw UnsupportedOperationException()
-        override suspend fun resolveDeclaration(name: String, page: Int, pageSize: Int): String? = null
-        override suspend fun searchDeclarations(query: String, page: Int, pageSize: Int): String? = null
-        override suspend fun execute(
-            command: List<String>,
-            input: String?,
-            directory: String?,
-            environment: Map<String, String>,
-            timeout: Duration
-        ): Execution = throw UnsupportedOperationException()
-        // the files of the intents are read by the executor
-        override suspend fun read(path: String, vararg lines: IntRange): String = throw UnsupportedOperationException()
-        // the content of the phenomena is kept by the host
         override suspend fun readText(phenomenon: Phenomenon, vararg lines: IntRange): String =
             contents.readText(phenomenon, lines.toList())
         override suspend fun readBytes(phenomenon: Phenomenon): ByteArray = contents.readBytes(phenomenon)
-        // the Python of the intents is the one of the executor
-        override val python: Python get() = throw UnsupportedOperationException()
-        override val http = annieHttpClient
     }
 
     @Test
     fun `should return value excluding invoked cogitations and enunciated output`() = runTest(timeout = 5.minutes) {
         // given
-        val agency = TestAgency()
+        val metacognition = TestMetacognition()
 
         // when
         val executed = executor.execute(
@@ -105,7 +84,7 @@ class ScriptExecutorTest {
             agency.impede("stuck")
             42
             """.trimIndent(),
-            agency
+            metacognition
         )
 
         // then
@@ -121,8 +100,8 @@ class ScriptExecutorTest {
     @Test
     fun `should return value of intent as text`() = runTest(timeout = 5.minutes) {
         // when
-        val number = executor.execute("6 * 7", TestAgency()).result
-        val string = executor.execute("\"*answer*\"", TestAgency()).result
+        val number = executor.execute("6 * 7", TestMetacognition()).result
+        val string = executor.execute("\"*answer*\"", TestMetacognition()).result
 
         // then
         assert(number == listOf(text("42", "text/plain")))
@@ -135,7 +114,7 @@ class ScriptExecutorTest {
         val phenomena = executor.execute(
             "fun said(phenomenon: Phenomenon) = (phenomenon as Phenomenon.Impediment).reason\n" +
                 "said(Phenomenon.Impediment(\"no import needed\"))",
-            TestAgency()
+            TestMetacognition()
         ).result
 
         // then
@@ -152,7 +131,7 @@ class ScriptExecutorTest {
         val phenomena = executor.execute(
             "Path(\"$file\").writeText(\"edited\")\n" +
                     $$"\"${10.minutes} ${Path(\"$$file\").readText()}\"",
-            TestAgency()
+            TestMetacognition()
         ).result
 
         // then
@@ -169,7 +148,7 @@ class ScriptExecutorTest {
             "plain + multiDollar"
 
         // when
-        val phenomena = executor.execute(script, TestAgency()).result
+        val phenomena = executor.execute(script, TestMetacognition()).result
 
         // then
         assert(phenomena == listOf(text(
@@ -181,7 +160,7 @@ class ScriptExecutorTest {
     @Test
     fun `should keep whole value of intent up to 1,000,000 characters`() = runTest(timeout = 5.minutes) {
         // when
-        val phenomena = executor.execute("\"a\".repeat(1_000_000)", TestAgency()).result
+        val phenomena = executor.execute("\"a\".repeat(1_000_000)", TestMetacognition()).result
 
         // then
         assert(phenomena == listOf(text("a".repeat(1_000_000), "text/plain")))
@@ -190,7 +169,7 @@ class ScriptExecutorTest {
     @Test
     fun `should digest longer value of intent, telling the file of the whole value`() = runTest(timeout = 5.minutes) {
         // when
-        val executed = executor.execute("(0 until 200_000).joinToString(\"\\n\")", TestAgency())
+        val executed = executor.execute("(0 until 200_000).joinToString(\"\\n\")", TestMetacognition())
 
         // then
         val value = executed.text(executed.result.single())
@@ -208,7 +187,7 @@ class ScriptExecutorTest {
         val intent = "val n = 42\n\$\$\"\"\"for c in a b; do echo \"\$c \$\$n\"; done\"\"\""
 
         // when
-        val result = executor.execute(intent, TestAgency()).result
+        val result = executor.execute(intent, TestMetacognition()).result
 
         // then
         assert(result == listOf(text("""for c in a b; do echo "${'$'}c 42"; done""", "text/plain")))
@@ -220,7 +199,7 @@ class ScriptExecutorTest {
         val intent = "\$\$\"\"\"\ndef f(\$x):\n    \$\${\"\\\"\\\"\\\"\"}Doc.\$\${\"\\\"\\\"\\\"\"}\n\"\"\".trimIndent()"
 
         // when
-        val result = executor.execute(intent, TestAgency()).result
+        val result = executor.execute(intent, TestMetacognition()).result
 
         // then
         val python = "def f(\$x):\n    \"\"\"Doc.\"\"\""
@@ -230,7 +209,7 @@ class ScriptExecutorTest {
     @Test
     fun `should return bytes value of intent as data, to perceive an image`() = runTest(timeout = 5.minutes) {
         // when
-        val executed = executor.execute("byteArrayOf(4, 2)", TestAgency())
+        val executed = executor.execute("byteArrayOf(4, 2)", TestMetacognition())
 
         // then
         assert(executed.result == listOf(data(byteArrayOf(4, 2), "application/octet-stream")))
@@ -242,10 +221,10 @@ class ScriptExecutorTest {
         // given
         val contents = InMemoryContents()
         val image = contents.data(byteArrayOf(4, 2), "image/png")
-        val agency = TestAgency(cogitationOf(image), contents)
+        val metacognition = TestMetacognition(cogitationOf(image), contents)
 
         // when
-        val executed = executor.execute("agency.cogitation().enunciations[0].phenomena[0]", agency)
+        val executed = executor.execute("metacognition.cogitation().enunciations[0].phenomena[0]", metacognition, usedSkills)
 
         // then
         assert(executed.result == listOf(image))
@@ -256,10 +235,10 @@ class ScriptExecutorTest {
     fun `should read the lines of a text of the cogitation`() = runTest(timeout = 5.minutes) {
         // given
         val contents = InMemoryContents()
-        val agency = TestAgency(cogitationOf(contents.text("one\ntwo\nthree\n")), contents)
+        val metacognition = TestMetacognition(cogitationOf(contents.text("one\ntwo\nthree\n")), contents)
 
         // when
-        val result = executor.execute("agency.readText(agency.cogitation().enunciations[0].phenomena[0], 2..3)", agency).result
+        val result = executor.execute("metacognition.readText(metacognition.cogitation().enunciations[0].phenomena[0], 2..3)", metacognition, usedSkills).result
 
         // then
         assert(result == listOf(text("two\nthree", "text/plain")))
@@ -269,10 +248,10 @@ class ScriptExecutorTest {
     fun `should read the bytes of data of the cogitation`() = runTest(timeout = 5.minutes) {
         // given
         val contents = InMemoryContents()
-        val agency = TestAgency(cogitationOf(contents.data(byteArrayOf(4, 2, 0), "image/png")), contents)
+        val metacognition = TestMetacognition(cogitationOf(contents.data(byteArrayOf(4, 2, 0), "image/png")), contents)
 
         // when
-        val result = executor.execute("agency.readBytes(agency.cogitation().enunciations[0].phenomena[0]).sum()", agency).result
+        val result = executor.execute("metacognition.readBytes(metacognition.cogitation().enunciations[0].phenomena[0]).sum()", metacognition, usedSkills).result
 
         // then
         assert(result == listOf(text("6", "text/plain")))
@@ -287,8 +266,8 @@ class ScriptExecutorTest {
     @Test
     fun `should return nothing for intent evaluating to Unit or null`()= runTest(timeout = 5.minutes) {
         // when
-        val unit = executor.execute("agency.enunciate(\"output\")", TestAgency()).result
-        val nothing = executor.execute("null", TestAgency()).result
+        val unit = executor.execute("agency.enunciate(\"output\")", TestMetacognition()).result
+        val nothing = executor.execute("null", TestMetacognition()).result
 
         // then
         assert(unit.isEmpty())
@@ -300,7 +279,7 @@ class ScriptExecutorTest {
         // when
         val executed = executor.execute(
             "listOf(\"first\", \"second\").map { agency.invoke(it) }",
-            TestAgency()
+            TestMetacognition()
         )
 
         // then
@@ -311,7 +290,7 @@ class ScriptExecutorTest {
     @Test
     fun `should start computer for invoked cogitation with its first REPL of the name given`() = runTest(timeout = 5.minutes) {
         // when
-        val executed = executor.execute("agency.invoke(\"sub\", computer = \"gpu\", repl = \"training\")", TestAgency())
+        val executed = executor.execute("agency.invoke(\"sub\", computer = \"gpu\", repl = \"training\")", TestMetacognition())
 
         // then
         val invocation = executed.invoked.single()
@@ -320,12 +299,72 @@ class ScriptExecutorTest {
     }
 
     @Test
+    fun `should invoke a cogitation with the skills it can load and the ones it uses`() = runTest(timeout = 5.minutes) {
+        // when
+        val executed = executor.execute(
+            "agency.invoke(\"sub\", skills = listOf(\"http\"), use = listOf(\"python\"))",
+            TestMetacognition(),
+            skills = listOf("http", "python")
+        )
+
+        // then
+        val invocation = executed.invoked.single()
+        assert(invocation.skills == listOf("http") && invocation.use == listOf("python"))
+    }
+
+    @Test
+    fun `should invoke a cogitation with the skills of the invoking one using none by default`() = runTest(timeout = 5.minutes) {
+        // when
+        val executed = executor.execute("agency.invoke(\"sub\")", TestMetacognition(), setOf("http"), listOf("http", "python"))
+
+        // then
+        val invocation = executed.invoked.single()
+        assert(invocation.skills == listOf("http", "python") && invocation.use.isEmpty())
+    }
+
+    @Test
+    fun `should refuse invoking a cogitation using a skill the invoking one cannot use`() = runTest(timeout = 5.minutes) {
+        // when
+        val executed = executor.execute("agency.invoke(\"sub\", use = listOf(\"python\"))", TestMetacognition(), skills = listOf("http"))
+
+        // then
+        val reason = (executed.result.single() as Phenomenon.Impediment).reason
+        assert("No skill python can be used by this cogitation, only: http" in reason)
+        assert(executed.invoked.isEmpty())
+    }
+
+    @Test
+    fun `should tell the skills the cogitation can use and the ones it uses, the ones of the intent included`() = runTest(timeout = 5.minutes) {
+        // when
+        val result = executor.execute(
+            $$"agency.use(\"python\")\n\"${agency.skills} ${agency.usedSkills}\"",
+            TestMetacognition(),
+            setOf("http"),
+            listOf("http", "python", "metacognition")
+        ).result
+
+        // then
+        assert(result == listOf(text("[http, python, metacognition] [http, python]", "text/plain")))
+    }
+
+    @Test
+    fun `should refuse using a skill the cogitation cannot use`() = runTest(timeout = 5.minutes) {
+        // when
+        val executed = executor.execute("agency.use(\"python\")", TestMetacognition(), skills = listOf("http"))
+
+        // then
+        val reason = (executed.result.single() as Phenomenon.Impediment).reason
+        assert("No skill python can be used by this cogitation, only: http" in reason)
+        assert(executed.skills.isEmpty())
+    }
+
+    @Test
     fun `should impede intent failing to compile with a digest of the first errors`() = runTest(timeout = 5.minutes) {
         // given
         val python = (1..500).joinToString("\n") { "for i,o in enumerate(opts$it): print(i)" }
 
         // when
-        val phenomena = executor.execute(python, TestAgency()).result
+        val phenomena = executor.execute(python, TestMetacognition()).result
 
         // then
         val reason = (phenomena.single() as Phenomenon.Impediment).reason
@@ -341,7 +380,7 @@ class ScriptExecutorTest {
         val script = "val command = \"grep -n 'deprecated\\|sunset' fastapi/routing.py\"\ncommand"
 
         // when
-        val phenomena = executor.execute(script, TestAgency()).result
+        val phenomena = executor.execute(script, TestMetacognition()).result
 
         // then
         val reason = (phenomena.single() as Phenomenon.Impediment).reason
@@ -355,7 +394,7 @@ class ScriptExecutorTest {
         val file = createTempFile(suffix = ".py").apply { writeText("a\nb\nc\nd\n") }
 
         // when
-        val result = executor.execute("agency.read(\"$file\", 2..3)", TestAgency()).result
+        val result = executor.execute("agency.read(\"$file\", 2..3)", TestMetacognition()).result
 
         // then
         assert(result == listOf(text("     2\tb\n     3\tc", "text/plain")))
@@ -368,7 +407,7 @@ class ScriptExecutorTest {
         val intent = Phenomenon.Intent(edits = listOf(Edit(path = file.toString(), old = "a", new = "b")), script = "Path(\"$file\").readText()")
 
         // when
-        val phenomena = executor.execute(intent, TestAgency()).result
+        val phenomena = executor.execute(intent, TestMetacognition()).result
 
         // then
         assert(phenomena == listOf(
@@ -387,7 +426,7 @@ class ScriptExecutorTest {
         )
 
         // when
-        val phenomena = executor.execute(intent, TestAgency()).result
+        val phenomena = executor.execute(intent, TestMetacognition()).result
 
         // then
         assert(file.readText() == "a\n")
@@ -405,7 +444,7 @@ class ScriptExecutorTest {
         // when
         val phenomena = executor.execute(
             "applyEdits(listOf(Edit(path = \"$file\", old = \"a\", new = \"b\")))",
-            TestAgency()
+            TestMetacognition()
         ).result
 
         // then
@@ -420,7 +459,7 @@ class ScriptExecutorTest {
     @Test
     fun `should return impediment of failing intent`() = runTest(timeout = 5.minutes) {
         // given
-        val agency = TestAgency()
+        val metacognition = TestMetacognition()
 
         // when
         val executed = executor.execute(
@@ -429,7 +468,7 @@ class ScriptExecutorTest {
             agency.invoke("sub")
             error("boom")
             """.trimIndent(),
-            agency
+            metacognition
         )
 
         // then
@@ -442,34 +481,94 @@ class ScriptExecutorTest {
     @Test
     fun `should keep declarations of intent visible to the next intents`() = runTest(timeout = 5.minutes) {
         // given
-        val agency = TestAgency()
+        val metacognition = TestMetacognition()
         executor.execute(
             $$"""
             import com.xemantic.annie.*
             val answer = 6 * 7
             fun describe(n: Int) = "answer is $n"
             """.trimIndent(),
-            agency
+            metacognition
         )
 
         // when
-        val phenomena = executor.execute("Phenomenon.Impediment(describe(answer))", agency).result
+        val phenomena = executor.execute("Phenomenon.Impediment(describe(answer))", metacognition).result
 
         // then
         assert(phenomena == listOf(text("Impediment(reason=answer is 42)", "text/plain")))
     }
 
     @Test
-    fun `should provide cogitation of intent and agency of current execution through agency`() = runTest(timeout = 5.minutes) {
+    fun `should declare nothing of a skill to the scripts of a cogitation which did not load it`() = runTest(timeout = 5.minutes) {
+        // when
+        val result = executor.execute("http", TestMetacognition()).result
+
+        // then
+        assert((result.single() as Phenomenon.Impediment).reason.contains("Unresolved reference 'http'"))
+    }
+
+    @Test
+    fun `should declare what a skill provides once the cogitation of the intent loaded it`() = runTest(timeout = 5.minutes) {
+        // when
+        val result = executor.execute("metacognition.cogitation().depth", TestMetacognition(), setOf("metacognition")).result
+
+        // then
+        assert(result == listOf(text("0", "text/plain")))
+    }
+
+    @Test
+    fun `should keep the skills loaded by the script of an intent`() = runTest(timeout = 5.minutes) {
+        // when
+        val executed = executor.execute(
+            "agency.use(\"http\", \"python\")\nagency.use(\"metacognition\")",
+            TestMetacognition(),
+            skills = listOf("http", "python", "metacognition")
+        )
+
+        // then
+        assert(executed.skills == listOf("http", "python", "metacognition"))
+        assert(executed.result.isEmpty())
+    }
+
+    @Test
+    fun `should refuse a skill declared to the session to a cogitation which did not load it`() = runTest(timeout = 5.minutes) {
         // given
-        val first = TestAgency()
-        val second = TestAgency(Cogitation(constitution = "", enunciations = emptyList(), depth = 7))
+        // e.g. an invoked cogitation sharing the REPL of its invoker, which loaded the skill
+        executor.execute("metacognition.cogitation().depth", TestMetacognition(), setOf("metacognition"))
+
+        // when
+        val result = executor.execute("metacognition.cogitation().depth", TestMetacognition()).result
+
+        // then
+        val reason = (result.single() as Phenomenon.Impediment).reason
+        assert("The skill metacognition is not used by this cogitation" in reason && "agency.use(\"metacognition\")" in reason)
+    }
+
+    @Test
+    fun `should refuse a Python script to a cogitation which did not load python`() = runTest(timeout = 5.minutes) {
+        // when
+        val result = executor.execute(
+            Phenomenon.Intent(language = Phenomenon.Intent.Language.PYTHON, script = "6 * 7"),
+            TestMetacognition()
+        ).result
+
+        // then
+        val reason = (result.single() as Phenomenon.Impediment).reason
+        assert("The skill python is not used by this cogitation" in reason && "agency.use(\"python\")" in reason)
+    }
+
+    @Test
+    fun `should provide cogitation of intent through metacognition and agency of current execution`() = runTest(timeout = 5.minutes) {
+        // given
+        val first = TestMetacognition()
+        val second = TestMetacognition(Cogitation(constitution = "", enunciations = emptyList(), depth = 7))
         val firstExecuted = executor.execute("agency.enunciate(\"first\")\nagency.invoke(\"first\")", first)
 
         // when
         val secondExecuted = executor.execute(
-            "agency.enunciate(\"second\")\nagency.invoke(\"second\")\nagency.cogitation().depth",
-            second
+            "agency.enunciate(\"second\")\nagency.invoke(\"second\")\nmetacognition.cogitation().depth",
+            second,
+            setOf("metacognition")
         )
 
         // then
@@ -487,11 +586,11 @@ class ScriptExecutorTest {
             val started = CompletableDeferred<String>()
             val job = launch { started.complete("launched") }
             """.trimIndent(),
-            TestAgency()
+            TestMetacognition()
         )
 
         // when
-        val phenomena = executor.execute("job.join(); started.await()", TestAgency()).result
+        val phenomena = executor.execute("job.join(); started.await()", TestMetacognition()).result
 
         // then
         assert(phenomena == listOf(text("launched", "text/plain")))
@@ -505,7 +604,7 @@ class ScriptExecutorTest {
             delay(1)
             coroutineScope { async { 42 }.await() }
             """.trimIndent(),
-            TestAgency()
+            TestMetacognition()
         ).result
 
         // then
@@ -523,13 +622,13 @@ class ScriptExecutorTest {
         val next = withContext(Dispatchers.Default) {
             coroutineScope {
                 val slow = async {
-                    executor.execute("Path(\"$started\").writeText(\"\")\nagency.bash(\"sleep 600\", timeout = 20.minutes)", TestAgency())
+                    executor.execute("Path(\"$started\").writeText(\"\")\nagency.bash(\"sleep 600\", timeout = 20.minutes)", TestMetacognition())
                 }
                 while (!started.exists()) delay(10)
                 slow.cancel()
             }
             // the intents of a session execute one after another, so this one waits until the slow one ends
-            executor.execute("6 * 7", TestAgency()).result
+            executor.execute("6 * 7", TestMetacognition()).result
         }
 
         // then
@@ -543,10 +642,10 @@ class ScriptExecutorTest {
         // when
         val phenomena = executor.execute(
             """
-            fun sh(command: String): String = agency.bash(command).output
+            fun sh(command: String): String = agency.bash(command).stdout
             sh("echo 42")
             """.trimIndent(),
-            TestAgency()
+            TestMetacognition()
         ).result
 
         // then
@@ -559,8 +658,8 @@ class ScriptExecutorTest {
     @Test
     fun `should use function and class referring to declaration of earlier intent through val of same intent`() = runTest(timeout = 5.minutes) {
         // given
-        val agency = TestAgency()
-        executor.execute("val sequence = \"gattaca\"", agency)
+        val metacognition = TestMetacognition()
+        executor.execute("val sequence = \"gattaca\"", metacognition)
 
         // when
         val phenomena = executor.execute(
@@ -570,7 +669,7 @@ class ScriptExecutorTest {
             class Suffix(val length: Int) { val text = bases.takeLast(length) }
             prefix(3) + "-" + Suffix(3).text
             """.trimIndent(),
-            agency
+            metacognition
         ).result
 
         // then
@@ -582,8 +681,8 @@ class ScriptExecutorTest {
     @Test
     fun `should use function of declared type referring to declaration of earlier intent`() = runTest(timeout = 5.minutes) {
         // given
-        val agency = TestAgency()
-        executor.execute("val genome = \"gattaca\"", agency)
+        val metacognition = TestMetacognition()
+        executor.execute("val genome = \"gattaca\"", metacognition)
 
         // when
         val phenomena = executor.execute(
@@ -591,7 +690,7 @@ class ScriptExecutorTest {
             fun prefix(length: Int): String = genome.take(length)
             prefix(3)
             """.trimIndent(),
-            agency
+            metacognition
         ).result
 
         // then
@@ -603,8 +702,8 @@ class ScriptExecutorTest {
     @Test
     fun `should use function of inferred type referring to declaration of earlier intent`() = runTest(timeout = 5.minutes) {
         // given
-        val agency = TestAgency()
-        executor.execute("val genome = \"gattaca\"", agency)
+        val metacognition = TestMetacognition()
+        executor.execute("val genome = \"gattaca\"", metacognition)
 
         // when
         val phenomena = executor.execute(
@@ -612,7 +711,7 @@ class ScriptExecutorTest {
             fun prefix(length: Int) = genome.take(length)
             prefix(3)
             """.trimIndent(),
-            agency
+            metacognition
         ).result
 
         // then
@@ -622,8 +721,8 @@ class ScriptExecutorTest {
     @Test
     fun `should use class with properties of declared types referring to declaration of earlier intent`() = runTest(timeout = 5.minutes) {
         // given
-        val agency = TestAgency()
-        executor.execute("val genome = \"gattaca\"", agency)
+        val metacognition = TestMetacognition()
+        executor.execute("val genome = \"gattaca\"", metacognition)
 
         // when
         val phenomena = executor.execute(
@@ -631,7 +730,7 @@ class ScriptExecutorTest {
             class Suffix(val length: Int) { val text: String = genome.takeLast(length) }
             Suffix(3).text
             """.trimIndent(),
-            agency
+            metacognition
         ).result
 
         // then
@@ -658,10 +757,10 @@ class ScriptExecutorTest {
                 import io.ktor.client.request.*
                 import kotlinx.serialization.json.*
 
-                suspend fun seq(id: String): String = agency.http.get("$$url/$id").body<JsonElement>()["seq"].string
+                suspend fun seq(id: String): String = http.get("$$url/$id").body<JsonElement>()["seq"].string
                 seq("MKSIY")
                 """.trimIndent(),
-                TestAgency()
+                TestMetacognition(), usedSkills
             ).result
         } finally {
             server.stop(0)
@@ -681,7 +780,7 @@ class ScriptExecutorTest {
         }
 
     @Test
-    fun `should post and receive JSON with http client of agency`() = runTest(timeout = 5.minutes) {
+    fun `should post and receive JSON with http client of scripts`() = runTest(timeout = 5.minutes) {
         // given
         // responds with the method and the question posted, and the answer, with a field to ignore
         val server = serve("/answer") { exchange ->
@@ -703,14 +802,14 @@ class ScriptExecutorTest {
                 import io.ktor.http.*
                 import kotlinx.serialization.json.*
 
-                val json = agency.http.post("$$url") {
+                val json = http.post("$$url") {
                     timeout { requestTimeoutMillis = 300_000 }
                     contentType(ContentType.Application.Json)
                     setBody(buildJsonObject { put("question", "ultimate") })
                 }.body<JsonObject>()
                 "${json["question"]!!.jsonPrimitive.content}: ${json["answer"]!!.jsonPrimitive.int}"
                 """.trimIndent(),
-                TestAgency()
+                TestMetacognition(), usedSkills
             ).result
         } finally {
             server.stop(0)
@@ -721,7 +820,7 @@ class ScriptExecutorTest {
     }
 
     @Test
-    fun `should receive JSON as data class declared by intent with http client of agency`() = runTest(timeout = 5.minutes) {
+    fun `should receive JSON as data class declared by intent with http client of scripts`() = runTest(timeout = 5.minutes) {
         // given
         // responds with the answer, and a field to ignore
         val server = serve("/answer") { exchange ->
@@ -743,10 +842,10 @@ class ScriptExecutorTest {
                 @Serializable
                 data class Answer(val question: String, val answer: Int)
 
-                val answer = agency.http.get("$$url").body<Answer>()
+                val answer = http.get("$$url").body<Answer>()
                 "${answer.question}: ${answer.answer}"
                 """.trimIndent(),
-                TestAgency()
+                TestMetacognition(), usedSkills
             ).result
         } finally {
             server.stop(0)
@@ -757,7 +856,7 @@ class ScriptExecutorTest {
     }
 
     @Test
-    fun `should navigate JSON received as JsonElement by http client of agency`() = runTest(timeout = 5.minutes) {
+    fun `should navigate JSON received as JsonElement by http client of scripts`() = runTest(timeout = 5.minutes) {
         // given
         val server = serve("/gene") { exchange ->
             val body = """{"id": "GCG", "Transcript": [{"id": "T1", "is_canonical": false}, {"id": "T2", "is_canonical": true, "Translation": {"id": "P2"}}]}""".toByteArray()
@@ -775,11 +874,11 @@ class ScriptExecutorTest {
                 import io.ktor.client.request.*
                 import kotlinx.serialization.json.*
 
-                val gene = agency.http.get("$$url").body<JsonElement>()
+                val gene = http.get("$$url").body<JsonElement>()
                 val canonical = gene["Transcript"].list.first { it["is_canonical"].boolean }
                 "${gene["id"].string}: ${canonical["id"].string} ${canonical["Translation"]["id"].string}"
                 """.trimIndent(),
-                TestAgency()
+                TestMetacognition(), usedSkills
             ).result
         } finally {
             server.stop(0)
@@ -790,7 +889,7 @@ class ScriptExecutorTest {
     }
 
     @Test
-    fun `should send requests concurrently with http client of agency`() = runTest(timeout = 5.minutes) {
+    fun `should send requests concurrently with http client of scripts`() = runTest(timeout = 5.minutes) {
         // given
         // each request waits for the other two to arrive, so requests sent one after another fail with 503
         val arrivals = CyclicBarrier(3)
@@ -822,12 +921,12 @@ class ScriptExecutorTest {
                 val permits = Semaphore(5)
                 val items = coroutineScope {
                     ids.map { id ->
-                        async { permits.withPermit { agency.http.get("$$url/$id").body<JsonElement>() } }
+                        async { permits.withPermit { http.get("$$url/$id").body<JsonElement>() } }
                     }.awaitAll()
                 }
                 items.joinToString { it["id"].string }
                 """.trimIndent(),
-                TestAgency()
+                TestMetacognition(), usedSkills
             ).result
         } finally {
             server.stop(0)
@@ -848,7 +947,7 @@ class ScriptExecutorTest {
             }
             report
             """.trimIndent(),
-            TestAgency()
+            TestMetacognition()
         ).result
 
         // then
@@ -864,7 +963,7 @@ class ScriptExecutorTest {
                 for ((name, length) in listOf("dog" to 180, "cow" to 180)) +"$name: $length aa\n"
             }
             """.trimIndent(),
-            TestAgency()
+            TestMetacognition()
         ).result
 
         // then
@@ -883,7 +982,7 @@ class ScriptExecutorTest {
                 +digest("GLP1R") + "\n"
             }
             """.trimIndent(),
-            TestAgency()
+            TestMetacognition()
         ).result
 
         // then
@@ -891,7 +990,7 @@ class ScriptExecutorTest {
     }
 
     @Test
-    fun `should retry request limited by rate with http client of agency`() = runTest(timeout = 5.minutes) {
+    fun `should retry request limited by rate with http client of scripts`() = runTest(timeout = 5.minutes) {
         // given
         // limits the rate of the first request, telling to retry right away, and serves the second one
         val requests = AtomicInteger()
@@ -915,9 +1014,9 @@ class ScriptExecutorTest {
                 import io.ktor.client.request.*
                 import io.ktor.client.statement.*
 
-                agency.http.get("$$url").bodyAsText()
+                http.get("$$url").bodyAsText()
                 """.trimIndent(),
-                TestAgency()
+                TestMetacognition(), usedSkills
             ).result
         } finally {
             server.stop(0)
@@ -948,14 +1047,14 @@ class ScriptExecutorTest {
                 import io.ktor.client.request.*
                 import kotlinx.serialization.json.*
 
-                val item = agency.http.get("$$url/42").body<JsonElement>()
+                val item = http.get("$$url/42").body<JsonElement>()
                 val tags = item["tags"].list.filter { it["active"].boolean }.map { it["label"].string }
                 buildString {
                     +"${item["name"].string}: ${item["stock"]["count"].int} in stock, price ${item.getOrNull("price")?.double}\n"
                     for (tag in tags) +"- $tag\n"
                 }
                 """.trimIndent(),
-                TestAgency()
+                TestMetacognition(), usedSkills
             ).result
         } finally {
             server.stop(0)
@@ -966,7 +1065,7 @@ class ScriptExecutorTest {
     }
 
     @Test
-    fun `should fail intent on error status received by http client of agency`()= runTest(timeout = 5.minutes) {
+    fun `should fail intent on error status received by http client of scripts`()= runTest(timeout = 5.minutes) {
         // given
         val server = serve("/missing") { exchange ->
             exchange.sendResponseHeaders(404, -1)
@@ -981,9 +1080,9 @@ class ScriptExecutorTest {
                 import io.ktor.client.request.*
                 import io.ktor.client.statement.*
 
-                agency.http.get("$$url").bodyAsText()
+                http.get("$$url").bodyAsText()
                 """.trimIndent(),
-                TestAgency()
+                TestMetacognition(), usedSkills
             ).result
         } finally {
             server.stop(0)
@@ -1001,12 +1100,12 @@ class ScriptExecutorTest {
 
         // when
         val phenomena = unprepared.use {
-            it.execute("agency.python(\"6 * 7\")", TestAgency()).result
+            it.execute("python(\"6 * 7\")", TestMetacognition(), usedSkills).result
         }
 
         // then
         val reason = (phenomena.single() as Phenomenon.Impediment).reason
-        assert("agency.python is unavailable" in reason)
+        assert("python is unavailable" in reason)
         assert("No jep in the Python of the host" in reason)
         assert("agency.execute(listOf(\"python3\"" in reason)
     }
@@ -1015,7 +1114,7 @@ class ScriptExecutorTest {
     fun `should close executor again after Python was used`() = runTest(timeout = 5.minutes) {
         // given
         val used = SessionScriptExecutor()
-        used.execute("agency.python(\"6 * 7\")", TestAgency())
+        used.execute("python(\"6 * 7\")", TestMetacognition(), usedSkills)
         used.close()
 
         // when
@@ -1028,10 +1127,10 @@ class ScriptExecutorTest {
     @Test
     fun `should keep Python state across intents`() = runTest(timeout = 5.minutes) {
         // given
-        executor.execute("agency.python(\"import math\\nfactor = 6\")", TestAgency())
+        executor.execute("python(\"import math\\nfactor = 6\")", TestMetacognition(), usedSkills)
 
         // when
-        val phenomena = executor.execute("agency.python(\"math.prod([factor, 7])\")", TestAgency()).result
+        val phenomena = executor.execute("python(\"math.prod([factor, 7])\")", TestMetacognition(), usedSkills).result
 
         // then
         assert(phenomena == listOf(text("42", "text/plain")))
@@ -1042,11 +1141,11 @@ class ScriptExecutorTest {
         // when
         val phenomena = executor.execute(
             """
-            agency.python["numbers"] = listOf(1, 2, 3)
-            agency.python("squares = [n * n for n in numbers]")
-            (agency.python("squares") as List<*>).joinToString()
+            python["numbers"] = listOf(1, 2, 3)
+            python("squares = [n * n for n in numbers]")
+            (python("squares") as List<*>).joinToString()
             """.trimIndent(),
-            TestAgency()
+            TestMetacognition(), usedSkills
         ).result
 
         // then
@@ -1057,8 +1156,8 @@ class ScriptExecutorTest {
     fun `should perceive what Python printed before the value of intent`() = runTest(timeout = 5.minutes) {
         // when
         val phenomena = executor.execute(
-            "agency.python(\"print('hello')\\nimport sys\\nprint('warning', file=sys.stderr)\\n6 * 7\")",
-            TestAgency()
+            "python(\"print('hello')\\nimport sys\\nprint('warning', file=sys.stderr)\\n6 * 7\")",
+            TestMetacognition(), usedSkills
         ).result
 
         // then
@@ -1072,8 +1171,8 @@ class ScriptExecutorTest {
     fun `should perceive what Python printed before failing`() = runTest(timeout = 5.minutes) {
         // when
         val phenomena = executor.execute(
-            "agency.python(\"print('before')\\nraise ValueError('boom')\")",
-            TestAgency()
+            "python(\"print('before')\\nraise ValueError('boom')\")",
+            TestMetacognition(), usedSkills
         ).result
 
         // then
@@ -1087,12 +1186,12 @@ class ScriptExecutorTest {
     fun `should not perceive what Python of another executor printed`() = runTest(timeout = 5.minutes) {
         // given
         SessionScriptExecutor().use { other ->
-            other.execute("agency.python(\"x = 1\")", TestAgency())
-            executor.execute("agency.python(\"x = 2\")", TestAgency())
+            other.execute("python(\"x = 1\")", TestMetacognition(), usedSkills)
+            executor.execute("python(\"x = 2\")", TestMetacognition(), usedSkills)
 
             // when
-            val printed = other.execute("agency.python(\"print(x)\")", TestAgency()).result
-            val nothing = executor.execute("agency.python(\"x\")", TestAgency()).result
+            val printed = other.execute("python(\"print(x)\")", TestMetacognition(), usedSkills).result
+            val nothing = executor.execute("python(\"x\")", TestMetacognition(), usedSkills).result
 
             // then
             assert(printed == listOf(text("Printed by Python:\n1", "text/plain")))
@@ -1104,8 +1203,8 @@ class ScriptExecutorTest {
     fun `should digest what Python printed`() = runTest(timeout = 5.minutes) {
         // when
         val executed = executor.execute(
-            "agency.python(\"for i in range(200000): print(i)\")",
-            TestAgency()
+            "python(\"for i in range(200000): print(i)\")",
+            TestMetacognition(), usedSkills
         )
 
         // then
@@ -1120,11 +1219,10 @@ class ScriptExecutorTest {
     @Test
     fun `should execute a process of the executor through the agency of the intent`() = runTest(timeout = 5.minutes) {
         // given
-        // the agency of the host executes no process, as the files of the intents are the executor's
-        val agency = TestAgency()
+        val metacognition = TestMetacognition()
 
         // when
-        val phenomena = executor.execute("agency.bash(\"echo hello\").output", agency).result
+        val phenomena = executor.execute("agency.bash(\"echo hello\").stdout", metacognition).result
 
         // then
         assert(phenomena == listOf(text("hello\n", "text/plain")))
@@ -1133,12 +1231,11 @@ class ScriptExecutorTest {
     @Test
     fun `should resolve the declarations of the executor through the agency of the intent`() = runTest(timeout = 5.minutes) {
         // given
-        // the agency of the host resolves nothing, as the scripts compile against the classpath of the executor
-        val agency = TestAgency()
+        val metacognition = TestMetacognition()
 
         // when
-        val resolved = executor.execute("agency.resolveDeclaration(\"com.xemantic.annie.Agency\")", agency)
-        val searched = executor.execute("agency.searchDeclarations(\"ScriptExecutor\")", agency)
+        val resolved = executor.execute("agency.resolveDeclaration(\"com.xemantic.annie.Agency\")", metacognition)
+        val searched = executor.execute("agency.searchDeclarations(\"ScriptExecutor\")", metacognition)
 
         // then
         assert("interface Agency" in resolved.text(resolved.result.single()))
@@ -1160,7 +1257,7 @@ class ScriptExecutorTest {
                 System.setProperty("$stray", listOf(executed, enunciated).joinToString("\n") { it.exceptionOrNull()?.message ?: "done" })
             }.start()
             """.trimIndent(),
-            TestAgency()
+            TestMetacognition()
         )
 
         // when
@@ -1178,7 +1275,7 @@ class ScriptExecutorTest {
         val intent = Phenomenon.Intent(language = Phenomenon.Intent.Language.PYTHON, script = "print('hello')\nitems = [1, 'a', None]\n{'items': items, 'ok': True}")
 
         // when
-        val phenomena = executor.execute(intent, TestAgency()).result
+        val phenomena = executor.execute(intent, TestMetacognition(), usedSkills).result
 
         // then
         assert(phenomena == listOf(
@@ -1190,8 +1287,8 @@ class ScriptExecutorTest {
     @Test
     fun `should perceive nothing of Python script ending with statement or None`() = runTest(timeout = 5.minutes) {
         // when
-        val statement = executor.execute(Phenomenon.Intent(language = Phenomenon.Intent.Language.PYTHON, script = "x = 1"), TestAgency()).result
-        val none = executor.execute(Phenomenon.Intent(language = Phenomenon.Intent.Language.PYTHON, script = "None"), TestAgency()).result
+        val statement = executor.execute(Phenomenon.Intent(language = Phenomenon.Intent.Language.PYTHON, script = "x = 1"), TestMetacognition(), usedSkills).result
+        val none = executor.execute(Phenomenon.Intent(language = Phenomenon.Intent.Language.PYTHON, script = "None"), TestMetacognition(), usedSkills).result
 
         // then
         assert(statement.isEmpty())
@@ -1199,12 +1296,12 @@ class ScriptExecutorTest {
     }
 
     @Test
-    fun `should share state between Python scripts and agency python of Kotlin scripts`() = runTest(timeout = 5.minutes) {
+    fun `should share state between Python scripts and python of Kotlin scripts`() = runTest(timeout = 5.minutes) {
         // given
-        executor.execute(Phenomenon.Intent(language = Phenomenon.Intent.Language.PYTHON, script = "import math\nfactor = 6"), TestAgency())
+        executor.execute(Phenomenon.Intent(language = Phenomenon.Intent.Language.PYTHON, script = "import math\nfactor = 6"), TestMetacognition(), usedSkills)
 
         // when
-        val phenomena = executor.execute("agency.python(\"math.prod([factor, 7])\")", TestAgency()).result
+        val phenomena = executor.execute("python(\"math.prod([factor, 7])\")", TestMetacognition(), usedSkills).result
 
         // then
         assert(phenomena == listOf(text("42", "text/plain")))
@@ -1213,7 +1310,7 @@ class ScriptExecutorTest {
     @Test
     fun `should impede Python script failing`() = runTest(timeout = 5.minutes) {
         // when
-        val phenomena = executor.execute(Phenomenon.Intent(language = Phenomenon.Intent.Language.PYTHON, script = "1 / 0"), TestAgency()).result
+        val phenomena = executor.execute(Phenomenon.Intent(language = Phenomenon.Intent.Language.PYTHON, script = "1 / 0"), TestMetacognition(), usedSkills).result
 
         // then
         assert("ZeroDivisionError" in (phenomena.single() as Phenomenon.Impediment).reason)
@@ -1225,7 +1322,7 @@ class ScriptExecutorTest {
         val intent = Phenomenon.Intent(language = Phenomenon.Intent.Language.BASH, script = "echo out\necho err >&2\nexit 3")
 
         // when
-        val phenomena = executor.execute(intent, TestAgency()).result
+        val phenomena = executor.execute(intent, TestMetacognition()).result
 
         // then
         assert(phenomena == listOf(text("out\nstandard error:\nerr\nexit code: 3", "text/plain")))
@@ -1234,7 +1331,7 @@ class ScriptExecutorTest {
     @Test
     fun `should perceive only exit code of bash script printing nothing`() = runTest(timeout = 5.minutes) {
         // when
-        val phenomena = executor.execute(Phenomenon.Intent(language = Phenomenon.Intent.Language.BASH, script = "true"), TestAgency()).result
+        val phenomena = executor.execute(Phenomenon.Intent(language = Phenomenon.Intent.Language.BASH, script = "true"), TestMetacognition()).result
 
         // then
         assert(phenomena == listOf(text("exit code: 0", "text/plain")))
@@ -1247,7 +1344,7 @@ class ScriptExecutorTest {
         val intent = Phenomenon.Intent(edits = listOf(Edit(path = file.toString(), new = "edited\n")), language = Phenomenon.Intent.Language.BASH, script = "cat $file")
 
         // when
-        val executed = executor.execute(intent, TestAgency())
+        val executed = executor.execute(intent, TestMetacognition())
         val phenomena = executed.result
 
         // then
@@ -1262,7 +1359,7 @@ class ScriptExecutorTest {
         val intent = Phenomenon.Intent(language = Phenomenon.Intent.Language.BASH, script = "echo started\nsleep 600", timeout = 1.seconds)
 
         // when
-        val phenomena = executor.execute(intent, TestAgency()).result
+        val phenomena = executor.execute(intent, TestMetacognition()).result
 
         // then
         assert(phenomena == listOf(text("started\ndestroyed as its timeout of 1s elapsed", "text/plain")))
@@ -1274,7 +1371,7 @@ class ScriptExecutorTest {
         val intent = Phenomenon.Intent(script = "delay(600_000)", timeout = 1.seconds)
 
         // when
-        val phenomena = withContext(Dispatchers.Default) { executor.execute(intent, TestAgency()).result }
+        val phenomena = withContext(Dispatchers.Default) { executor.execute(intent, TestMetacognition()).result }
 
         // then
         assert("timeout of 1s" in (phenomena.single() as Phenomenon.Impediment).reason)
@@ -1286,7 +1383,7 @@ class ScriptExecutorTest {
         val intent = Phenomenon.Intent(language = Phenomenon.Intent.Language.PYTHON, script = "import time\ntime.sleep(3)", timeout = 1.seconds)
 
         // when
-        val phenomena = withContext(Dispatchers.Default) { executor.execute(intent, TestAgency()).result }
+        val phenomena = withContext(Dispatchers.Default) { executor.execute(intent, TestMetacognition(), usedSkills).result }
 
         // then
         assert("timeout of 1s" in (phenomena.single() as Phenomenon.Impediment).reason)

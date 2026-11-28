@@ -60,7 +60,7 @@ class LocalComputersTest {
                     cogitation.enunciations.size == 1 -> Phenomenon.Intent(script = "agency.invoke(\"sub\")")
                     // the task, the intent invoking, the response to the intent, and the one to the invocation
                     cogitation.enunciations.size == 4 -> Phenomenon.Intent(
-                        script = "agency.enunciate(\"got: \" + agency.readText(agency.cogitation().enunciations[3].phenomena.single()))"
+                        script = "agency.enunciate(\"got: \" + metacognition.readText(metacognition.cogitation().enunciations[3].phenomena.single()))"
                     )
                     // answering, so that the cogitation rests, rather than inferring again and again
                     else -> text("unexpected: ${cogitation.enunciations.last().phenomena}")
@@ -74,7 +74,10 @@ class LocalComputersTest {
             enunciations = listOf(Enunciation(
                 actant = Actant(type = Actant.Type.HUMAN, name = "user"),
                 phenomena = listOf(text("test"))
-            ))
+            )),
+            // its script reads the outcome
+            skills = listOf("metacognition"),
+            usedSkills = listOf("metacognition")
         ))
 
         // then

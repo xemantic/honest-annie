@@ -31,8 +31,10 @@ import com.xemantic.annie.Inference
 import com.xemantic.annie.Invocation
 import com.xemantic.annie.Phenomenon
 import com.xemantic.annie.harness.cognizer.Cognized
+import com.xemantic.annie.harness.annieSkills
 import com.xemantic.annie.harness.cognizer.Cognizer
 import com.xemantic.annie.computer.local.InProcessComputerProvider
+import com.xemantic.annie.readText
 import com.xemantic.annie.responseId
 import com.xemantic.kotlin.test.assert
 import java.util.concurrent.atomic.AtomicInteger
@@ -93,13 +95,139 @@ class HarnessTest {
         cogitation: Cogitation
     ) = HarnessHost(cognizer, store, contents = testContents, computers = computers).cognize(cogitation)
 
-    private fun cogitation() = Cogitation(
-        constitution = "",
+    /** The root cogitation, which can use every skill, its scripts reading it, as it uses metacognition. */
+    private fun cogitation(
+        constitution: String = "",
+        skills: List<String> = annieSkills.map { it.name },
+        usedSkills: List<String> = listOf("metacognition")
+    ) = Cogitation(
+        constitution = constitution,
         enunciations = listOf(Enunciation(
             actant = Actant(type = Actant.Type.HUMAN, name = "user"),
             phenomena = listOf(text("test"))
-        ))
+        )),
+        skills = skills,
+        usedSkills = usedSkills
     )
+
+    @Test
+    fun `should list the skills of the cogitation in its constitution`() = runTest(timeout = 5.minutes) {
+        // given
+        val cognizer = ScriptedCognizer(restingIntent)
+
+        // when
+        cognize(cognizer, cogitation(constitution = "Skills:\n{{skills}}", skills = listOf("http")))
+
+        // then
+        val http = annieSkills.single { it.name == "http" }
+        assert(cognizer.perceived.single().constitution == "Skills:\n- `http`: ${http.description}")
+    }
+
+    @Test
+    fun `should respond to using a skill with its document and provide it to the next intents`() = runTest(timeout = 5.minutes) {
+        // given
+        val cognizer = ScriptedCognizer(
+            "agency.use(\"metacognition\")",
+            "agency.enunciate(\"depth \" + metacognition.cogitation().depth)"
+        )
+
+        // when
+        val output = cognize(cognizer, cogitation(skills = listOf("metacognition"), usedSkills = emptyList()))
+
+        // then
+        val using = cognizer.perceived[1]
+        val document = annieSkills.single { it.name == "metacognition" }.document
+        assert(testContents.readText(using.enunciations.last().phenomena.first()) == document)
+        assert(using.usedSkills == listOf("metacognition"))
+        assert(testContents.readText(output.phenomena.single()) == "depth 0")
+    }
+
+    @Test
+    fun `should impede using a skill the cogitation cannot use`() = runTest(timeout = 5.minutes) {
+        // given
+        val cognizer = ScriptedCognizer("agency.use(\"http\")", restingIntent)
+
+        // when
+        cognize(cognizer, cogitation(skills = emptyList(), usedSkills = emptyList()))
+
+        // then
+        val using = cognizer.perceived[1]
+        val impediment = using.enunciations.last().phenomena.first() as Phenomenon.Impediment
+        assert("No skill http can be used by this cogitation, only: none" in impediment.reason)
+        assert(using.usedSkills.isEmpty())
+    }
+
+    @Test
+    fun `should give an invoked cogitation the skills of its invocation`() = runTest(timeout = 5.minutes) {
+        // given
+        val invoked = mutableListOf<Cogitation>()
+        val cognizer = ScriptedCognizer(
+            "agency.invoke(\"limited\", skills = listOf(\"http\"))\nagency.invoke(\"inheriting\")",
+            restingIntent,
+            invoked = { invoked += it; text("done") }
+        )
+
+        // when
+        cognize(cognizer, cogitation(constitution = "{{skills}}", skills = listOf("http", "python")))
+
+        // then
+        val (limited, inheriting) = invoked.sortedBy { it.prompt }.reversed()
+        val http = annieSkills.single { it.name == "http" }
+        assert(limited.skills == listOf("http") && limited.usedSkills.isEmpty())
+        assert(limited.constitution == "- `http`: ${http.description}")
+        assert(inheriting.skills == listOf("http", "python"))
+    }
+
+    @Test
+    fun `should invoke a cogitation using the skills of its invocation, told their documents in its constitution`() = runTest(timeout = 5.minutes) {
+        // given
+        val invoked = mutableListOf<Cogitation>()
+        val cognizer = ScriptedCognizer(
+            "agency.invoke(\"sub\", skills = listOf(\"http\"), use = listOf(\"python\"))",
+            restingIntent,
+            invoked = { invoked += it; text("done") }
+        )
+
+        // when
+        cognize(cognizer, cogitation(constitution = "{{skills}}", skills = listOf("http", "python"), usedSkills = emptyList()))
+
+        // then
+        val sub = invoked.first()
+        val (http, python) = listOf("http", "python").map { name -> annieSkills.single { it.name == name } }
+        assert(sub.skills == listOf("http", "python") && sub.usedSkills == listOf("python"))
+        assert(sub.constitution == "- `http`: ${http.description}\n- `python`: ${python.description} (used)\n\n" +
+                python.document.replaceFirst("# ", "### "))
+    }
+
+    @Test
+    fun `should impede invoking a cogitation using a skill its invoker cannot use`() = runTest(timeout = 5.minutes) {
+        // given
+        val cognizer = ScriptedCognizer("agency.invoke(\"sub\", use = listOf(\"python\"))", restingIntent)
+
+        // when
+        cognize(cognizer, cogitation(skills = listOf("http")))
+
+        // then
+        val impeded = cognizer.perceived[1]
+        val impediment = impeded.enunciations.last().phenomena.first() as Phenomenon.Impediment
+        assert("No skill python can be used by this cogitation, only: http" in impediment.reason)
+        assert(impeded.outcomes.isEmpty())
+    }
+
+    @Test
+    fun `should impede invoking a cogitation given a skill its invoker cannot use`() = runTest(timeout = 5.minutes) {
+        // given
+        val cognizer = ScriptedCognizer("agency.invoke(\"sub\", skills = listOf(\"python\"))", restingIntent)
+
+        // when
+        cognize(cognizer, cogitation(skills = listOf("http")))
+
+        // then
+        val impeded = cognizer.perceived[1]
+        val impediment = impeded.enunciations.last().phenomena.first() as Phenomenon.Impediment
+        assert("No skill python can be used by this cogitation, only: http" in impediment.reason)
+        assert(impeded.outcomes.isEmpty())
+    }
 
     /** Intent enunciating output, which ends the loop of inferences. */
     private val restingIntent = "agency.enunciate(\"rested\")"
@@ -107,10 +235,10 @@ class HarnessTest {
     /** Intent enunciating the texts of all the outcomes of the cogitations invoked by the cogitation, responding to no intent of it. */
     private val respondedIntent = """
         import com.xemantic.annie.*
-        val intents = agency.cogitation().enunciations.flatMap { it.phenomena }
+        val intents = metacognition.cogitation().enunciations.flatMap { it.phenomena }
             .filterIsInstance<Phenomenon.Intent>().map { it.id }
-        agency.cogitation().enunciations.filter { it.respondsTo != null && it.respondsTo !in intents }.forEach { response ->
-            agency.enunciate(agency.readText(response.phenomena.first()))
+        metacognition.cogitation().enunciations.filter { it.respondsTo != null && it.respondsTo !in intents }.forEach { response ->
+            agency.enunciate(metacognition.readText(response.phenomena.first()))
         }
     """.trimIndent()
 
@@ -498,7 +626,7 @@ class HarnessTest {
     @Test
     fun `should unfold the cogitation step after step until self enunciates last`() = runTest(timeout = 5.minutes) {
         // given
-        val cognizer = ScriptedCognizer("\"step 1\"", "\"step 2\"", "agency.enunciate(\"after \" + agency.cogitation().enunciations.size)")
+        val cognizer = ScriptedCognizer("\"step 1\"", "\"step 2\"", "agency.enunciate(\"after \" + metacognition.cogitation().enunciations.size)")
 
         // when
         val output = cognize(cognizer, cogitation())
@@ -522,7 +650,7 @@ class HarnessTest {
         // then
         val text = output.phenomena.single().content
         assert("interface Agency" in text)
-        assert("suspend fun cogitation(): Cogitation" in text)
+        assert("suspend fun enunciate(text: String, contentType: String)" in text)
     }
 
     @Test
@@ -531,7 +659,7 @@ class HarnessTest {
         val cognizer = ScriptedCognizer(
             """
             import com.xemantic.annie.*
-            agency.enunciate(agency.bash("echo hello").output, "text/plain")
+            agency.enunciate(agency.bash("echo hello").stdout, "text/plain")
             """.trimIndent()
         )
 
@@ -740,9 +868,12 @@ class HarnessTest {
     fun `should provide depth of cogitation to intent`() = runTest(timeout = 5.minutes) {
         // given
         val cognizer = ScriptedCognizer(
-            "agency.invoke(\"sub at depth ${'$'}{agency.cogitation().depth}\")",
+            "agency.invoke(\"sub at depth ${'$'}{metacognition.cogitation().depth}\")",
             respondedIntent,
-            invoked = { Phenomenon.Intent(script = "agency.enunciate(\"depth \" + agency.cogitation().depth)") }
+            invoked = {
+                if (it.enunciations.size == 1) Phenomenon.Intent(script = "agency.use(\"metacognition\")")
+                else Phenomenon.Intent(script = "agency.enunciate(\"depth \" + metacognition.cogitation().depth)")
+            }
         )
 
         // when
@@ -886,7 +1017,7 @@ class HarnessTest {
         val cognizer = SteppingCognizer(
             { Phenomenon.Intent(script = "\"one\\ntwo\\nthree\"") },
             // the task, the intent, and the response to it, whose first phenomenon is the result
-            { Phenomenon.Intent(script = "agency.readText(agency.cogitation().enunciations[2].phenomena[0], 2..3)") }
+            { Phenomenon.Intent(script = "metacognition.readText(metacognition.cogitation().enunciations[2].phenomena[0], 2..3)") }
         )
 
         // when
@@ -902,7 +1033,7 @@ class HarnessTest {
         val cognizer = SteppingCognizer(
             { Phenomenon.Intent(script = "agency.invoke(\"sub\")") },
             // the task, the intent invoking, the response to it, and the outcome following it
-            { Phenomenon.Intent(script = "agency.readText(agency.cogitation().enunciations[3].phenomena.single()).uppercase()") }
+            { Phenomenon.Intent(script = "metacognition.readText(metacognition.cogitation().enunciations[3].phenomena.single()).uppercase()") }
         )
 
         // when
@@ -990,12 +1121,11 @@ class HarnessTest {
                 if (cogitation.enunciations.first().phenomena.first() == text("sub")) {
                     independent += cogitation
                     return Cognized(listOf(
-                        if (cogitation.enunciations.size == 1) {
-                            Phenomenon.Intent(script = "\"${'$'}{agency.ancestorCogitations().isEmpty()} ${'$'}{agency.cogitation().depth}\"")
-                        } else if (cogitation.enunciations.size == 3) {
-                            Phenomenon.Intent(script = "answer")
-                        } else {
-                            text("independent")
+                        when (cogitation.enunciations.size) {
+                            1 -> Phenomenon.Intent(script = "agency.use(\"metacognition\")")
+                            3 -> Phenomenon.Intent(script = "\"${'$'}{metacognition.ancestorCogitations().isEmpty()} ${'$'}{metacognition.cogitation().depth}\"")
+                            5 -> Phenomenon.Intent(script = "answer")
+                            else -> text("independent")
                         }
                     ))
                 }
@@ -1017,15 +1147,15 @@ class HarnessTest {
         val first = independent.first()
         assert(first.depth == 0 && first.repl == invocation.repl)
         assert(first.enunciations.single().actant.type == Actant.Type.UNIDENTIFIED)
-        // what it tells of itself, and then the declaration of its invoker it cannot reach
-        val told = independent[1].enunciations.last().phenomena.first()
+        // what it tells of itself, once it used metacognition, and then the declaration of its invoker it cannot reach
+        val told = independent[2].enunciations.last().phenomena.first()
         assert(told == text("true 0", "text/plain"))
-        assert(independent[2].enunciations.last().phenomena.first() is Phenomenon.Impediment)
+        assert(independent[3].enunciations.last().phenomena.first() is Phenomenon.Impediment)
     }
 
     /**
      * Invokes a child, which invokes a grandchild, [independent] when so, the grandchild telling its ancestors,
-     * their depths and the first text of each, by the [ancestorsIntent], recorded in the [told].
+     * their depths and the first text of each, by the [ancestorsIntent], once it used metacognition, recorded in the [told].
      */
     private class AncestryCognizer(private val independent: Boolean) : Cognizer {
         val told = mutableListOf<Phenomenon>()
@@ -1035,16 +1165,18 @@ class HarnessTest {
             return Cognized(listOf(when (prompt) {
                 text("sub") ->
                     if (first) Phenomenon.Intent(script = "agency.invoke(\"subsub\")") else text("child")
-                text("subsub") ->
-                    if (first) Phenomenon.Intent(script = ancestorsIntent)
-                    else text("grandchild").also { told += cogitation.enunciations.last().phenomena.first() }
+                text("subsub") -> when (cogitation.enunciations.size) {
+                    1 -> Phenomenon.Intent(script = "agency.use(\"metacognition\")")
+                    3 -> Phenomenon.Intent(script = ancestorsIntent)
+                    else -> text("grandchild").also { told += cogitation.enunciations.last().phenomena.first() }
+                }
                 else ->
                     if (first) Phenomenon.Intent(script = "agency.invoke(\"sub\", independent = $independent)") else text("Done.")
             }))
         }
         private val ancestorsIntent = """
-            agency.ancestorCogitations().map {
-                "${'$'}{it.depth} ${'$'}{agency.readText(it.enunciations.first().phenomena.first())}"
+            metacognition.ancestorCogitations().map {
+                "${'$'}{it.depth} ${'$'}{metacognition.readText(it.enunciations.first().phenomena.first())}"
             }.joinToString(" | ")
         """.trimIndent()
     }

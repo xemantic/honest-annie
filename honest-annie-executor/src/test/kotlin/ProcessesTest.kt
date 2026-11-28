@@ -41,8 +41,8 @@ class ProcessesTest {
 
         // then
         assert(execution.exitCode == 3)
-        assert(execution.output == "out\n")
-        assert(execution.error == "err\n")
+        assert(execution.stdout == "out\n")
+        assert(execution.stderr == "err\n")
         assert(!execution.succeeded)
     }
 
@@ -61,7 +61,7 @@ class ProcessesTest {
 
         // then
         assert(execution.succeeded)
-        assert(execution.output == "from input\n${directory.toRealPath()}\nhello\n")
+        assert(execution.stdout == "from input\n${directory.toRealPath()}\nhello\n")
     }
 
     @Test
@@ -86,7 +86,7 @@ class ProcessesTest {
 
         // then
         assert(execution.succeeded)
-        assert(execution.output == "aaaaaaaaaa\n[99990 more characters truncated]")
+        assert(execution.stdout == "aaaaaaaaaa\n[99990 more characters truncated]")
     }
 
     @Test

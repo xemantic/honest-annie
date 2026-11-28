@@ -23,10 +23,10 @@ import com.xemantic.annie.Cogitation
 import com.xemantic.annie.Contents
 import com.xemantic.annie.InMemoryContents
 import com.xemantic.annie.Enunciation
-import com.xemantic.annie.Execution
 import com.xemantic.annie.ExecutedIntent
 import com.xemantic.annie.Invocation
 import com.xemantic.annie.Agency
+import com.xemantic.annie.Metacognition
 import com.xemantic.annie.harness.Allowance
 import com.xemantic.annie.harness.isOutput
 import com.xemantic.annie.harness.output
@@ -35,15 +35,16 @@ import com.xemantic.annie.Inference
 import com.xemantic.annie.Phenomenon
 import com.xemantic.annie.ScriptExecutor
 import com.xemantic.annie.computer.ComputerProvider
-import com.xemantic.annie.Python
 import com.xemantic.annie.harness.cognizer.Cognizer
 import com.xemantic.annie.randomId
 import com.xemantic.annie.readBytes
 import com.xemantic.annie.readText
 import com.xemantic.annie.text
 import com.xemantic.annie.harness.unfold
+import com.xemantic.annie.harness.Skill
+import com.xemantic.annie.harness.annieSkills
+import com.xemantic.annie.harness.skillsListed
 import io.github.oshai.kotlinlogging.KotlinLogging
-import io.ktor.client.HttpClient
 import java.nio.file.Path
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
@@ -87,7 +88,7 @@ const val COMPUTERS_PLACEHOLDER: String = "{{computers}}"
  * so that their declarations stay visible across the steps, and to the invoked cogitations,
  * each computer being started by the [computers] when an intent first executes on it,
  * and stopped once the whole tree of cogitations rests, its REPLs closed, the coroutines launched in them being cancelled.
- * What an intent does on a computer, e.g. executing a process, or its Python, see [Agency.python],
+ * What an intent does on a computer, e.g. executing a process, or its Python, see [Python],
  * is done by its executor, not by the host, which only acts within the cogitations, see [HostedAgency].
  *
  * Recording is done here and not by the harness: every inference of the cognizer provided to it is recorded,
@@ -110,6 +111,8 @@ const val COMPUTERS_PLACEHOLDER: String = "{{computers}}"
  * told to the cognizer in the constitution, by its `{{computers}}`.
  * @property contents keeping the content of the texts and data of every cogitation, see [Contents]:
  * the ones of a cogitation given to [cognize], and the ones the [cognizer] expresses, are kept by it too.
+ * @param skills the skills a cogitation can use, see [Agency.use], of the ones of its [Cogitation.skills],
+ * told to the cognizer in the constitution, by its `{{skills}}`.
  */
 class HarnessHost(
     private val cognizer: Cognizer,
@@ -119,7 +122,8 @@ class HarnessHost(
     private val timeLimit: Duration? = null,
     private val parallelism: Int? = null,
     private val computers: ComputerProvider,
-    val contents: Contents = InMemoryContents()
+    val contents: Contents = InMemoryContents(),
+    private val skills: List<Skill> = annieSkills
 ) {
 
     private val computerTypes: List<String> get() = computers.types
@@ -166,10 +170,8 @@ class HarnessHost(
     suspend fun cognize(
         cogitation: Cogitation
     ): Enunciation = coroutineScope {
-        val told = cogitation.copy(constitution = cogitation.constitution.replace(
-            COMPUTERS_PLACEHOLDER, computerTypes.joinToString { "`$it`" }
-        ))
-        val root = Unfolding(id = randomId(), cogitation = told)
+        val told = cogitation.copy(constitution = told(cogitation.constitution, cogitation.skills, cogitation.usedSkills))
+        val root = Unfolding(id = randomId(), cogitation = told, constitution = cogitation.constitution)
         logger.info { "[${root.id}] Cognizing root cogitation of ${cogitation.enunciations.size} enunciation(s)" }
         val rested = CompletableDeferred<Enunciation>()
         val job = SupervisorJob(coroutineContext[Job])
@@ -206,6 +208,17 @@ class HarnessHost(
         }
     }
 
+    /**
+     * The [constitution] told to the cognizer, its placeholders filled:
+     * the computer types offered, and the [skills] of the cogitation, the [used] ones told with their documents.
+     */
+    private fun told(constitution: String, skills: List<String>, used: List<String>): String = skillsListed(
+        constitution.replace(COMPUTERS_PLACEHOLDER, computerTypes.joinToString { "`$it`" }),
+        this.skills,
+        skills,
+        used
+    )
+
     /** Unfolds the unfolding [id] by a single step of the harness, see [unfold]. */
     private suspend fun step(id: String) {
         val runtime = runtimes.getValue(id)
@@ -224,25 +237,28 @@ class HarnessHost(
             val cogitation = unfolding.cogitation
             logger.info { "[$id] Unfolding ${cogitation.enunciations.size} enunciation(s)" }
             val started = Clock.System.now()
-            val agency = HostedAgency(
+            val metacognition = HostedMetacognition(
                 unfolding = unfolding,
-                parent = unfolding.parent?.takeUnless { unfolding.invocation?.independent == true },
-                runtime = runtime
+                parent = unfolding.parent?.takeUnless { unfolding.invocation?.independent == true }
             )
             val inferred = CopyOnWriteArrayList<Enunciation>()
             runtime.inferred = inferred
             val invoked = CopyOnWriteArrayList<Invocation>()
             // the computers of the tree, keeping what each intent invoked, to be dispatched once the step is settled
             val executor = object : ScriptExecutor by runtime.computers {
-                override suspend fun execute(intent: Phenomenon.Intent, agency: Agency): ExecutedIntent =
-                    runtime.computers.execute(intent, agency).also { executed ->
+                override suspend fun execute(
+                    intent: Phenomenon.Intent,
+                    metacognition: Metacognition,
+                    usedSkills: Set<String>,
+                    skills: List<String>
+                ): ExecutedIntent = runtime.computers.execute(intent, metacognition, usedSkills, skills).also { executed ->
                         executed.invoked.forEach { runtime.intents[it.id] = intent.id }
                         invoked += executed.invoked
                     }
             }
             val failure = try {
                 unfolding = unfolding.copy(
-                    cogitation = unfold(recordingCognizer(id, runtime), executor, agency, contents) {
+                    cogitation = unfold(recordingCognizer(id, runtime), executor, metacognition, contents, skills) {
                         Allowance(tokens = tokenBudget, spentTokens = runtime.spent.get(), time = timeLimit, started = runtime.started)
                     },
                     invoked = unfolding.invoked + invoked
@@ -343,12 +359,22 @@ class HarnessHost(
                     notInvoked("The REPL $repl is already open on another computer than the one started for the cogitation")
                     return@forEach
                 }
+                // a cogitation gives the ones it invokes only skills it can use itself, the ones they use among them
+                val skills = ((invocation.skills ?: unfolding.cogitation.skills) + invocation.use).distinct()
+                val ungranted = skills - unfolding.cogitation.skills.toSet()
+                if (ungranted.isNotEmpty()) {
+                    notInvoked("No skill ${ungranted.joinToString()} can be used by the invoking cogitation, " +
+                            "only: ${unfolding.cogitation.skills.joinToString().ifEmpty { "none" }}")
+                    return@forEach
+                }
+                val constitution = invocation.constitution ?: unfolding.constitution ?: unfolding.cogitation.constitution
                 logger.info { "[${unfolding.id}] Dispatching invocation ${invocation.id}" }
                 invoked.scope.launch {
                     val child = store.load(invocation.id) ?: Unfolding(
                         id = invocation.id,
+                        constitution = constitution,
                         cogitation = Cogitation(
-                            constitution = invocation.constitution ?: unfolding.cogitation.constitution,
+                            constitution = told(constitution, skills, invocation.use),
                             // an independent cogitation perceives itself as a root, see Agency.invoke
                             enunciations = listOf(Enunciation(
                                 actant = if (invocation.independent) unidentified else Actant.INVOKER,
@@ -358,7 +384,9 @@ class HarnessHost(
                             depth = if (invocation.independent) 0 else unfolding.cogitation.depth + 1,
                             // on the computer of the REPL it names, when a cogitation of the tree has it
                             computer = computer ?: repl?.let(runtime.computers::hosting) ?: unfolding.cogitation.computer,
-                            repl = repl ?: unfolding.cogitation.repl
+                            repl = repl ?: unfolding.cogitation.repl,
+                            skills = skills,
+                            usedSkills = invocation.use.distinct()
                         ),
                         parent = unfolding.id,
                         invocation = invocation
@@ -467,16 +495,14 @@ class HarnessHost(
     }
 
     /**
-     * [Agency] of a single step of the harness unfolding the [unfolding],
-     * acting only within the cogitations: telling them, the ones from the root to the [parent] loaded only when asked for.
-     * What an intent does on a computer, e.g. executing a process, and what it invokes and enunciates, the executor of the intent does,
-     * through the agency it provides the intent with, see [ScriptExecutor].
+     * [Metacognition] of a single step of the harness unfolding the [unfolding]:
+     * telling its cogitation, and the ones from the root to the [parent], loaded only when asked for,
+     * and the content of their phenomena, kept by the [contents] of the host.
      */
-    private inner class HostedAgency(
+    private inner class HostedMetacognition(
         private val unfolding: Unfolding,
-        private val parent: String?,
-        private val runtime: Runtime
-    ) : Agency {
+        private val parent: String?
+    ) : Metacognition {
 
         override suspend fun cogitation(): Cogitation = unfolding.cogitation
 
@@ -490,50 +516,10 @@ class HarnessHost(
             reverse()
         }
 
-        override suspend fun invoke(
-            prompt: String,
-            constitution: String?,
-            computer: String?,
-            repl: String?,
-            independent: Boolean
-        ): Unit = byExecutor()
-
-        override suspend fun enunciate(text: String, contentType: String): Unit = byExecutor()
-
-        override suspend fun enunciate(bytes: ByteArray, contentType: String): Unit = byExecutor()
-
-        override suspend fun impede(reason: String): Unit = byExecutor()
-
-        override suspend fun resolveDeclaration(name: String, page: Int, pageSize: Int): String? = onComputer()
-
-        override suspend fun searchDeclarations(query: String, page: Int, pageSize: Int): String? = onComputer()
-
-        override suspend fun execute(
-            command: List<String>,
-            input: String?,
-            directory: String?,
-            environment: Map<String, String>,
-            timeout: Duration
-        ): Execution = onComputer()
-
-        override suspend fun read(path: String, vararg lines: IntRange): String = onComputer()
-
         override suspend fun readText(phenomenon: Phenomenon, vararg lines: IntRange): String =
             contents.readText(phenomenon, lines.toList())
 
         override suspend fun readBytes(phenomenon: Phenomenon): ByteArray = contents.readBytes(phenomenon)
-
-        override val python: Python get() = onComputer()
-
-        override val http: HttpClient get() = onComputer()
-
-        private fun onComputer(): Nothing = throw UnsupportedOperationException(
-            "The host acts only within the cogitations: what an intent does on a computer, its executor does"
-        )
-
-        private fun byExecutor(): Nothing = throw UnsupportedOperationException(
-            "What an intent invokes and enunciates, its executor keeps, see ExecutedIntent"
-        )
 
     }
 

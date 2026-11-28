@@ -18,15 +18,13 @@
 
 package com.xemantic.annie.executor
 
-import com.xemantic.annie.Agency
 import com.xemantic.annie.Cogitation
 import com.xemantic.annie.ExecutedIntent
-import com.xemantic.annie.Execution
 import com.xemantic.annie.ExecutorRequest
 import com.xemantic.annie.ExecutorResponse
 import com.xemantic.annie.IntentContext
+import com.xemantic.annie.Metacognition
 import com.xemantic.annie.Phenomenon
-import com.xemantic.annie.Python
 import com.xemantic.annie.ScriptExecutor
 import com.xemantic.annie.bytesOf
 import com.xemantic.annie.ref
@@ -34,7 +32,6 @@ import com.xemantic.annie.textOf
 import com.xemantic.annie.decodeRequest
 import com.xemantic.annie.encodeMessage
 import com.xemantic.annie.randomId
-import io.ktor.client.HttpClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
@@ -48,7 +45,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.SerializationException
 import java.util.concurrent.ConcurrentHashMap
-import kotlin.time.Duration
 
 /**
  * Serves the requests of a harness of another process, see [ExecutorRequest], each session by an executor of its own,
@@ -84,13 +80,15 @@ class ExecutorServer(
             val line = response.encodeMessage()
             synchronized(lock) { respond(line) }
         }
-        fun context(execution: String) = RecallingContext(
+        fun context(request: ExecutorRequest.Execute) = RecallingContext(
+            skills = request.skills,
+            usedSkills = request.usedSkills,
             recall = { ancestors ->
                 val recall = randomId()
                 val recalled = CompletableDeferred<List<Cogitation>>()
                 recalls[recall] = recalled
                 try {
-                    send(ExecutorResponse.Recall(execution, recall, ancestors))
+                    send(ExecutorResponse.Recall(request.id, recall, ancestors))
                     recalled.await()
                 } finally {
                     recalls.remove(recall)
@@ -101,7 +99,7 @@ class ExecutorServer(
                 val loaded = CompletableDeferred<ByteArray?>()
                 loads[load] = loaded
                 try {
-                    send(ExecutorResponse.Load(execution, load, ref))
+                    send(ExecutorResponse.Load(request.id, load, ref))
                     loaded.await()
                 } finally {
                     loads.remove(load)
@@ -127,7 +125,7 @@ class ExecutorServer(
                         // started once registered, so that a quick execution is not removed before it is registered
                         val execution = launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
                             val response = try {
-                                session.mutex.withLock { execute(request, session.executor, context(request.id)) }
+                                session.mutex.withLock { execute(request, session.executor, context(request)) }
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: Exception) {
@@ -156,18 +154,20 @@ class ExecutorServer(
         executor: ScriptExecutor,
         context: IntentContext
     ): ExecutorResponse {
-        val (result, output, invoked, contents) = executor.execute(request.intent, context)
-        return ExecutorResponse.Executed(request.id, result, output, invoked, contents)
+        val (result, output, invoked, contents, skills) = executor.execute(request.intent, context)
+        return ExecutorResponse.Executed(request.id, result, output, invoked, contents, skills)
     }
 
 }
 
 /**
  * The [IntentContext] of an intent executed for a harness of another process, recalling the cogitations from it,
- * the cogitation of the intent only once, as it is the same for the whole intent, see [Agency.cogitation],
+ * the cogitation of the intent only once, as it is the same for the whole intent, see [Metacognition.cogitation],
  * and loading the content of their phenomena from it, each time it is read, as the executor keeps none.
  */
 internal class RecallingContext(
+    override val skills: List<String>,
+    override val usedSkills: Set<String>,
     private val recall: suspend (ancestors: Boolean) -> List<Cogitation>,
     private val load: suspend (ref: String) -> ByteArray?
 ) : IntentContext {
@@ -187,54 +187,24 @@ internal class RecallingContext(
 }
 
 /**
- * Executes the [intent] as for a harness of another process, given what its agency tells of the cogitation, the [context]:
- * what the intent invokes and enunciates is kept by the executor, see [ExecutedIntent] and [ProtocolAgency],
+ * Executes the [intent] as for a harness of another process, given what its metacognition tells of the cogitation, the [context]:
+ * what the intent invokes and enunciates is kept by the executor, see [ExecutedIntent],
  * e.g. for a REPL of the process of the harness itself.
  */
 suspend fun ScriptExecutor.execute(intent: Phenomenon.Intent, context: IntentContext): ExecutedIntent =
-    execute(intent, ProtocolAgency(context))
+    execute(intent, ProtocolMetacognition(context), context.usedSkills, context.skills)
 
 /**
- * The agency of the harness of another process, as far as an intent acts through it within its cogitation:
- * what it tells of the cogitation is the [context] of the request, while the cogitations the intent invokes are responded,
- * see [ExecutorResponse.Executed], together with its output, kept by the agency of the executor, see [SessionScriptExecutor].
- * What the intent does on the computer, the executor does itself, see [SessionScriptExecutor].
+ * The metacognition of the harness of another process: what it tells of the cogitation is the [context] of the request,
+ * the content of the phenomena loaded from the harness, as the executor keeps none.
  */
-internal class ProtocolAgency(
+internal class ProtocolMetacognition(
     private val context: IntentContext
-) : Agency {
+) : Metacognition {
 
     override suspend fun cogitation(): Cogitation = context.cogitation()
 
     override suspend fun ancestorCogitations(): List<Cogitation> = context.ancestorCogitations()
-
-    override suspend fun invoke(
-        prompt: String,
-        constitution: String?,
-        computer: String?,
-        repl: String?,
-        independent: Boolean
-    ): Unit = byExecutor()
-
-    override suspend fun enunciate(text: String, contentType: String): Unit = byExecutor()
-
-    override suspend fun enunciate(bytes: ByteArray, contentType: String): Unit = byExecutor()
-
-    override suspend fun impede(reason: String): Unit = byExecutor()
-
-    override suspend fun resolveDeclaration(name: String, page: Int, pageSize: Int): String? = onComputer()
-
-    override suspend fun searchDeclarations(query: String, page: Int, pageSize: Int): String? = onComputer()
-
-    override suspend fun execute(
-        command: List<String>,
-        input: String?,
-        directory: String?,
-        environment: Map<String, String>,
-        timeout: Duration
-    ): Execution = onComputer()
-
-    override suspend fun read(path: String, vararg lines: IntRange): String = onComputer()
 
     override suspend fun readText(phenomenon: Phenomenon, vararg lines: IntRange): String =
         phenomenon.textOf(content(phenomenon), lines.toList())
@@ -246,18 +216,6 @@ internal class ProtocolAgency(
     private suspend fun content(phenomenon: Phenomenon): ByteArray? = phenomenon.ref?.let { ref ->
         context.content(ref) ?: throw NoSuchElementException("The harness keeps no content of $ref")
     }
-
-    override val python: Python get() = onComputer()
-
-    override val http: HttpClient get() = onComputer()
-
-    private fun onComputer(): Nothing = throw UnsupportedOperationException(
-        "What an intent does on the computer, its executor does, see SessionScriptExecutor"
-    )
-
-    private fun byExecutor(): Nothing = throw UnsupportedOperationException(
-        "What an intent invokes and enunciates, its executor keeps, see SessionScriptExecutor"
-    )
 
 }
 

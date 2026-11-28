@@ -39,6 +39,7 @@ import com.xemantic.annie.harness.cognizer.claude.ClaudeInference
 import com.xemantic.annie.harness.cognizer.openai.OpenAIInference
 import com.xemantic.annie.harness.cognizer.openai.openAIClient
 import com.xemantic.annie.harness.cognizer.openai.openAIProvider
+import com.xemantic.annie.harness.annieSkills
 import com.xemantic.annie.harness.constitution
 import kotlin.io.path.Path
 import kotlinx.coroutines.runBlocking
@@ -56,6 +57,8 @@ import kotlin.time.Duration.Companion.seconds
  * at a time, when set, see [HarnessHost].
  * The cogitations may start computers of the `ANNIE_COMPUTER_TYPES`, separated by commas, `default` when not set,
  * the root one running on a computer of the first of them, see [Computer],
+ * and the root cogitation can use the `ANNIE_SKILLS`, separated by commas, every skill when not set, see [annieSkills],
+ * the cogitations it invokes some of them,
  * each computer, whatever its type, being an executor process of the host, see [LocalComputerProvider].
  * The cognizer reasons with the `ANNIE_EFFORT`, e.g. `xhigh`, see [Effort], the default of its model when not set,
  * inferring at most `ANNIE_MAX_TOKENS` tokens at a time, when set.
@@ -75,6 +78,12 @@ fun main(args: Array<String>) {
     val parallelism = System.getenv("ANNIE_PARALLELISM")?.toInt()
     val computerTypes = System.getenv("ANNIE_COMPUTER_TYPES")?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }
         ?.ifEmpty { null } ?: listOf("default")
+    val skills = System.getenv("ANNIE_SKILLS")?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }
+        ?.also { names ->
+            val unknown = names.filter { name -> annieSkills.none { it.name == name } }
+            require(unknown.isEmpty()) { "No skill ${unknown.joinToString()} of ${annieSkills.joinToString { it.name }}" }
+        }
+        ?: annieSkills.map { it.name }
     val effort = System.getenv("ANNIE_EFFORT")?.let { Effort.valueOf(it.uppercase()) }
     val maxTokens = System.getenv("ANNIE_MAX_TOKENS")?.toLong()
     val claudeModel = System.getenv("ANTHROPIC_MODEL")
@@ -136,6 +145,7 @@ fun main(args: Array<String>) {
             ).cognize(Cogitation(
                 constitution = constitution(model, constitutionFile),
                 computer = Computer(type = computerTypes.first()),
+                skills = skills,
                 enunciations = listOf(Enunciation(
                     actant = Actant(
                         type = Actant.Type.HUMAN,

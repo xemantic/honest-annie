@@ -162,8 +162,8 @@ class ExecutorProcess(
 
         // the edits are applied by the executor, to the files of its computer
         override suspend fun execute(intent: Phenomenon.Intent, context: IntentContext): ExecutedIntent =
-            when (val response = request(ExecutorRequest.Execute(randomId(), id, intent), context)) {
-                is ExecutorResponse.Executed -> ExecutedIntent(response.result, response.output, response.invoked, response.contents)
+            when (val response = request(ExecutorRequest.Execute(randomId(), id, intent, context.skills, context.usedSkills), context)) {
+                is ExecutorResponse.Executed -> ExecutedIntent(response.result, response.output, response.invoked, response.contents, response.skills)
                 is ExecutorResponse.Recall, is ExecutorResponse.Load -> error("A recall or a load is answered by the request, never its outcome")
                 is ExecutorResponse.Failed -> throw IllegalStateException(
                     "The executor failed to execute the intent:\n${response.reason}"
