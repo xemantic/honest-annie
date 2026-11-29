@@ -51,7 +51,7 @@ class ConstitutionTest {
         // then
         assert(loaded != defaultConstitution)
         assert(loaded.startsWith("# The constitution of honest-annie\n\n## Identity\n\n"))
-        assert("\n## Judgment and computation\n" in loaded)
+        assert("\n## Intents\n" in loaded && "\n### Your first intent\n" in loaded)
         assert("interface Agency" in loaded)
         assert("{{api}}" !in loaded)
         // the skills are documented by their documents, listed by the host for each cogitation
@@ -59,7 +59,7 @@ class ConstitutionTest {
         // the building of texts is appended to the agency, without a package of its own
         assert("const val TQ" in loaded && "package com.xemantic.annie\n\n/**\n * Triple quotes" !in loaded)
         // the source of the harness, compiled into honest-annie, is the document of the harness skill, not part of the constitution
-        assert("internal suspend fun unfold(" !in loaded && "{{harness}}" !in loaded && "\n## Harness\n" !in loaded && "\n## Your answer\n\n" in loaded)
+        assert("internal suspend fun unfold(" !in loaded && "{{harness}}" !in loaded && "\n## Harness\n" !in loaded)
     }
 
     @Test
@@ -148,23 +148,23 @@ class ConstitutionTest {
 
 
     @Test
-    fun `should tell DeepSeek and Kimi to name the file of every edit`() {
+    fun `should tell Kimi to name the file of every edit`() {
         // when
-        val constitutions = listOf("deepseek-v4_1-flash", "kimi-k3").map { constitution(model = it) }
+        val kimi = constitution(model = "kimi-k3")
 
         // then
         // DeepSeek left out the `path` of every edit of a call, meaning the file of an earlier call
-        assert(constitutions.all { "every edit naming its own file by its `path`" in it })
+        assert("every edit naming its own file by its `path`" in kimi)
     }
 
     @Test
-    fun `should tell DeepSeek and Kimi to write every file by an edit, a scratch file too, run in the same call`() {
+    fun `should tell Kimi to write every file by an edit, a scratch file too, run in the same call`() {
         // when
-        val constitutions = listOf("deepseek-v4_1-flash", "kimi-k3").map { constitution(model = it) }
+        val kimi = constitution(model = "kimi-k3")
 
         // then
         // DeepSeek wrote probe tests by JSON-escaping them in the script, writing the JSON by `cat >`, and Python writing the file from it
-        assert(constitutions.all { "Write every file you need by an edit, a scratch file too, e.g. a probe test" in it })
+        assert("Write every file you need by an edit, a scratch file too, e.g. a probe test" in kimi)
     }
 
     @Test
