@@ -32,6 +32,7 @@ import kotlin.io.path.Path
 import kotlin.io.path.createTempDirectory
 import kotlin.io.path.createTempFile
 import kotlin.io.path.exists
+import kotlin.io.path.invariantSeparatorsPathString
 import kotlin.io.path.readText
 import kotlin.io.path.writeText
 import kotlin.test.AfterTest
@@ -827,7 +828,7 @@ class ScriptExecutorTest {
                 import io.ktor.client.request.*
                 import kotlinx.serialization.json.*
 
-                suspend fun seq(id: String): String = http.get("$$url/$id").body<JsonElement>()["seq"].string
+                suspend fun seq(id: String): String = http.get("$$url/$id").body<JsonElement>().node["seq"].string
                 seq("MKSIY")
                 """.trimIndent(),
                 TestMetacognition(), usedSkills
@@ -926,7 +927,27 @@ class ScriptExecutorTest {
     }
 
     @Test
-    fun `should navigate JSON received as JsonElement by http client of scripts`() = runTest(timeout = 5.minutes) {
+    fun `should navigate JSON Lines of a file importing nothing`() = runTest(timeout = 5.minutes) {
+        // given
+        val file = createTempFile(suffix = ".jsonl")
+        file.writeText("""{"type": "user"}""" + "\n" + """{"type": "assistant", "content": [{"text": "42"}]}""" + "\n")
+
+        // when
+        // a forgotten import of kotlinx.serialization.json failed a whole intent of the json skill
+        val phenomena = executor.execute(
+            $$"""
+            val last = parseJsonLines(Path("$${file.invariantSeparatorsPathString}").readText()).last { it["type"].string == "assistant" }
+            last["content"][0]["text"].string
+            """.trimIndent(),
+            TestMetacognition(), emptySet()
+        ).result
+
+        // then
+        assert(phenomena == listOf(text("42", "text/plain")))
+    }
+
+    @Test
+    fun `should navigate JSON received as JsonElement as a node by http client of scripts`() = runTest(timeout = 5.minutes) {
         // given
         val server = serve("/gene") { exchange ->
             val body = """{"id": "GCG", "Transcript": [{"id": "T1", "is_canonical": false}, {"id": "T2", "is_canonical": true, "Translation": {"id": "P2"}}]}""".toByteArray()
@@ -944,7 +965,7 @@ class ScriptExecutorTest {
                 import io.ktor.client.request.*
                 import kotlinx.serialization.json.*
 
-                val gene = http.get("$$url").body<JsonElement>()
+                val gene = http.get("$$url").body<JsonElement>().node
                 val canonical = gene["Transcript"].list.first { it["is_canonical"].boolean }
                 "${gene["id"].string}: ${canonical["id"].string} ${canonical["Translation"]["id"].string}"
                 """.trimIndent(),
@@ -991,7 +1012,7 @@ class ScriptExecutorTest {
                 val permits = Semaphore(5)
                 val items = coroutineScope {
                     ids.map { id ->
-                        async { permits.withPermit { http.get("$$url/$id").body<JsonElement>() } }
+                        async { permits.withPermit { http.get("$$url/$id").body<JsonElement>().node } }
                     }.awaitAll()
                 }
                 items.joinToString { it["id"].string }
@@ -1060,6 +1081,39 @@ class ScriptExecutorTest {
     }
 
     @Test
+    fun `should use File without importing it`() = runTest(timeout = 5.minutes) {
+        // given
+        val file = createTempFile(suffix = ".txt")
+        file.writeText("42")
+
+        // when
+        // a forgotten import of java.io.File failed whole intents, as models reach for it rather than for paths
+        val result = executor.execute(
+            $$"""File("$${file.invariantSeparatorsPathString}").readText()""",
+            TestMetacognition()
+        ).result
+
+        // then
+        assert(result == listOf(text("42", "text/plain")))
+    }
+
+    @Test
+    fun `should not append with plus to an appendable outside the scope of a builder`() = runTest(timeout = 5.minutes) {
+        // when
+        // plus appends only after unary plus, never making + mutate any StringBuilder of a script
+        val result = executor.execute(
+            """
+            val line = StringBuilder("dog")
+            line + "\n"
+            """.trimIndent(),
+            TestMetacognition()
+        ).result
+
+        // then
+        assert((result.single() as Phenomenon.Impediment).reason.contains("error: "))
+    }
+
+    @Test
     fun `should retry request limited by rate with http client of scripts`() = runTest(timeout = 5.minutes) {
         // given
         // limits the rate of the first request, telling to retry right away, and serves the second one
@@ -1117,7 +1171,7 @@ class ScriptExecutorTest {
                 import io.ktor.client.request.*
                 import kotlinx.serialization.json.*
 
-                val item = http.get("$$url/42").body<JsonElement>()
+                val item = http.get("$$url/42").body<JsonElement>().node
                 val tags = item["tags"].list.filter { it["active"].boolean }.map { it["label"].string }
                 buildString {
                     +"${item["name"].string}: ${item["stock"]["count"].int} in stock, price ${item.getOrNull("price")?.double}\n"

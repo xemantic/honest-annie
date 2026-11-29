@@ -124,7 +124,7 @@ class CogitationRecorder(
      * still holding the lock, so that its updates arrive in order.
      */
     private suspend fun write(dir: Path) {
-        val own = inferences.fold(Totals()) { totals, (_, enunciation) -> totals + enunciation.inference!! }
+        val own = inferences.fold(Totals()) { totals, [_, enunciation] -> totals + enunciation.inference!! }
         val total = invoked.values.fold(own, Totals::plus)
         dir.resolve("cogitation.md").writeText(
             if (total.inferences == 0) index else "$index\n${total.describe(invoked = total.inferences - own.inferences)}\n"
@@ -135,7 +135,7 @@ class CogitationRecorder(
 
     private fun inferencesJson(total: Totals) = buildString {
         append("{\n  \"inferences\": [")
-        append(inferences.joinToString(separator = ",", postfix = if (inferences.isEmpty()) "" else "\n  ") { (label, enunciation) ->
+        append(inferences.joinToString(separator = ",", postfix = if (inferences.isEmpty()) "" else "\n  ") { [label, enunciation] ->
             val inference = enunciation.inference!!
             """
             |
@@ -208,7 +208,7 @@ class CogitationRecorder(
         val files = enunciation.phenomena.mapIndexed { index, phenomenon ->
             val position = "$label-${(index + 1).toString().padStart(width, '0')}"
             if (phenomenon is Phenomenon.Intent && !discarded) requests[phenomenon.id] = position
-            val (kind, extension) = phenomenon.toFile()
+            val [kind, extension] = phenomenon.toFile()
             val content = contents.readBytes(phenomenon)
             val count = kinds.merge(kind, 1, Int::plus)!!
             val suffix = if (count == 1) "" else "-$count"
@@ -219,7 +219,9 @@ class CogitationRecorder(
                 dir.resolve(editsFile).writeText(edits.json())
                 " [edits]($editsFile)"
             } ?: ""
-            "[$kind$suffix]($file)$edits"
+            // the result of an intent not perceived is the output, see Phenomenon.Intent.perceive
+            val unperceived = if ((phenomenon as? Phenomenon.Intent)?.perceive == false) " not perceived" else ""
+            "[$kind$suffix]($file)$edits$unperceived"
         }
         val responding = enunciation.respondsTo?.let { id ->
             requests[id]?.let { " ↩ $it" } ?: " ↩ `$id`"
@@ -257,7 +259,7 @@ private fun Map<String, Long>.sortedEntries() = entries.sortedWith(
 private fun String.words() = replace(Regex("(?<=[a-z])(?=[A-Z0-9])"), " ").lowercase()
 
 private fun Map<String, Long>.description() = sortedEntries()
-    .joinToString { (category, count) -> "$count ${category.words()}" }
+    .joinToString { [category, count] -> "$count ${category.words()}" }
 
 /** The number of [inferences], and their [tokens] summed up by category. */
 /**

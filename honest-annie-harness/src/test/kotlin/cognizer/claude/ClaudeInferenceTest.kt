@@ -35,6 +35,7 @@ import com.xemantic.annie.Inference
 import com.xemantic.annie.Edit
 import com.xemantic.annie.Phenomenon
 import com.xemantic.annie.Phenomenon.Monologue
+import com.xemantic.annie.skill
 import com.xemantic.annie.harness.cognizer.Effort
 import com.xemantic.annie.harness.cognizer.InMemoryMonologueStore
 import com.xemantic.annie.harness.cognizer.IntentTool
@@ -134,6 +135,38 @@ class ClaudeInferenceTest {
         // then
         assert(body["system"][0]["cache_control"] == json("""{"type": "ephemeral", "ttl": "1h"}"""))
         assert(body["cache_control"] == json("""{"type": "ephemeral", "ttl": "1h"}"""))
+    }
+
+    @Test
+    fun `should cache the documents of the skills leading the task up to the last one`() {
+        // given
+        val inference = ClaudeInference(contents = testContents, client = client, model = "claude-opus-5-5")
+        val cogitation = Cogitation(
+            constitution = Constitution("constitution", "test-model"),
+            enunciations = listOf(Enunciation(
+                actant = Actant.INVOKER,
+                initiated = initiated,
+                phenomena = listOf(
+                    testContents.skill("http", "# The http skill"),
+                    testContents.skill("json", "# The json skill"),
+                    text("test")
+                )
+            )),
+            depth = 1
+        )
+
+        // when
+        val body = inference.body(cogitation)
+
+        // then
+        // a cogitation invoked using the same skills, for another task, reads the constitution and their documents from the cache
+        assert(body["messages"] == json("""
+            [{"role": "user", "content": [
+              {"type": "text", "text": "<annie:cogitation depth=\"1\"/>\n<annie:skill name=\"http\"/>\n# The http skill"},
+              {"type": "text", "text": "<annie:skill name=\"json\"/>\n# The json skill", "cache_control": {"type": "ephemeral", "ttl": "5m"}},
+              {"type": "text", "text": "<annie:actant type=\"invoker\" name=\"invoker\" initiated=\"2026-10-22T10:15:30Z\"/>\ntest"}
+            ]}]
+        """))
     }
 
     @Test

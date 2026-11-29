@@ -55,9 +55,11 @@ import com.xemantic.annie.text
 // the content of what an intent created arrives along its result, to be kept with the rest,
 // while a text or data it returned, whose content is kept nowhere, e.g. made up, is perceived as an impediment.
 // The cogitations it invoked are unfolded by the host, each one from its prompt, the current one awaiting their outcomes,
-// enunciated in it after the response to the intent, once all of them rest, in the order they were invoked.
+// enunciated in it after the response to the intent, once all of them rest, in the order they were invoked,
+// and, when the intent is not perceived, see `Phenomenon.Intent.perceive`, none of them impeded, enunciated by self as its output too, resting it without inferring again.
 // The cogitation rests, until another interaction progresses it, when the intent is not responded:
-// when it enunciated output, invoking nothing, using no skill and not failing, its value being ignored.
+// when it enunciated output, invoking nothing, using no skill and not failing, its value being ignored,
+// or, when it is not perceived, with its result enunciated by self after its output, as the output too.
 // An intent with an empty result, enunciating and invoking nothing, is responded with a text telling that nothing of it is perceived,
 // e.g. what it printed, instead of resting the cogitation with no output.
 // Each response ends with what the cogitation spent so far, its inferences and their tokens,
@@ -160,16 +162,19 @@ internal suspend fun unfold(
             if (ref == null || contents.content(ref) != null) phenomenon
             else Phenomenon.Impediment("No content of $ref is kept: a script returns a text or data of a cogitation, never one made up")
         }
-        // the skills the intent used, responded with their documents, see Agency.use
+        // the skills the intent used, responded with their documents, see Agency.use,
+        // each preceded by the ones it uses, not used yet, see Skill.uses
         val used = mutableListOf<String>()
-        val documents = requested.distinct().map { name ->
+        val documents = requested.distinct().flatMap { name ->
             val skill = skills.find { it.name == name }
             when {
-                name !in cogitation.skills || skill == null -> Phenomenon.Impediment(
+                name !in cogitation.skills || skill == null -> listOf(Phenomenon.Impediment(
                     "No skill $name can be used by this cogitation, only: ${cogitation.skills.joinToString().ifEmpty { "none" }}"
-                )
-                name in cogitation.usedSkills -> contents.text("The skill $name is already used.", "text/plain")
-                else -> contents.skill(name, skill.document).also { used += name }
+                ))
+                name in cogitation.usedSkills -> listOf(contents.text("The skill $name is already used.", "text/plain"))
+                else -> skills.using(listOf(name)).filter { it !in cogitation.usedSkills && it !in used }.mapNotNull { using ->
+                    skills.find { it.name == using }?.let { contents.skill(using, it.document).also { used += using } }
+                }
             }
         }
         val result = kept(executedResult) + documents
@@ -180,8 +185,18 @@ internal suspend fun unfold(
             finalized = executed,
             phenomena = output
         )
-        val rests = output.isNotEmpty() && invoked.isEmpty() && requested.isEmpty() && result.none { it is Phenomenon.Impediment }
-        val unfolded = if (rests) {
+        val failed = result.any { it is Phenomenon.Impediment }
+        // an intent not perceived, invoking nothing, using no skill and not failing, has its result enunciated as the output too
+        val answered = !intent.perceive && invoked.isEmpty() && requested.isEmpty() && !failed && (output + result).isNotEmpty()
+        val rests = output.isNotEmpty() && invoked.isEmpty() && requested.isEmpty() && !failed
+        val unfolded = if (answered) {
+            inferred + Enunciation(
+                actant = Actant.SELF,
+                initiated = initiated,
+                finalized = executed,
+                phenomena = output + result
+            )
+        } else if (rests) {
             enunciated
         } else {
             enunciated + Enunciation(

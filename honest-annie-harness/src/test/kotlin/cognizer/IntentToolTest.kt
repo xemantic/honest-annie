@@ -40,8 +40,9 @@ class IntentToolTest {
         assert(properties == mapper.readTree("""
             {"repl": {"type": "string", "description": "The name of the REPL to execute in, on the computer it is open on, e.g. one started for a cogitation you invoked, otherwise opened on your computer by the first call naming it, your own REPL when omitted."},
              "script": {"type": "string", "description": "The raw source of the script, executed after the edits: of Kotlin, starting with its imports, coded against the API of the constitution, or of the `language` given."},
-             "language": {"type": "string", "enum": ["kotlin", "python", "bash"], "description": "The language of the script, `kotlin` when omitted."},
+             "language": {"type": "string", "enum": ["kotlin", "bash", "python"], "description": "The language of the script, `kotlin` when omitted."},
              "timeout": {"type": "number", "description": "Seconds after which the script is cancelled: by default never, but for bash after 60. A bash process is destroyed, while Kotlin or Python code blocking its thread, rather than suspending, runs to its end, and the next calls wait for it."},
+             "perceive": {"type": "boolean", "description": "Whether you perceive the result of the call, `true` when omitted. `false` when what the script evaluates to, prints or enunciates, or the outcomes of the cogitations it invokes, is your whole answer: it becomes your output, never perceived by you, ending your cogitation, unless the call fails, which you perceive."},
              "edits": {"type": "array",
                "description": "Edits of files, applied in their order before the script, all of them or none, each to the file as the edits before it left it: the code of any language written as it is, never escaped for Kotlin.",
                "items": {
@@ -64,7 +65,7 @@ class IntentToolTest {
         val names = IntentTool.properties.keys.toList()
 
         // then
-        assert(names == listOf("repl", "edits", "language", "script", "timeout"))
+        assert(names == listOf("repl", "edits", "language", "script", "timeout", "perceive"))
     }
 
     @Test
@@ -75,14 +76,15 @@ class IntentToolTest {
             edits = listOf(Edit(path = "a.txt", new = "a")),
             language = Phenomenon.Intent.Language.BASH,
             script = "cat a.txt",
-            timeout = 30.seconds
+            timeout = 30.seconds,
+            perceive = false
         )
 
         // when
         val names = IntentTool.input(intent).keys.toList()
 
         // then
-        assert(names == listOf("repl", "edits", "language", "script", "timeout"))
+        assert(names == listOf("repl", "edits", "language", "script", "timeout", "perceive"))
     }
 
     @Test
@@ -95,6 +97,27 @@ class IntentToolTest {
                 && intent.script == "print(1)"
                 && intent.language == Phenomenon.Intent.Language.PYTHON
                 && intent.timeout == 1500.milliseconds)
+    }
+
+    @Test
+    fun `should express intent not perceived only when the call tells so`() {
+        // when
+        val unperceived = IntentTool.intent("execute", """{"script": "6 * 7", "perceive": false}""")
+        val perceived = IntentTool.intent("execute", """{"script": "6 * 7"}""")
+
+        // then
+        assert(unperceived is Phenomenon.Intent && !unperceived.perceive)
+        assert(perceived is Phenomenon.Intent && perceived.perceive)
+        assert(IntentTool.input(perceived as Phenomenon.Intent) == mapOf("script" to "6 * 7"))
+    }
+
+    @Test
+    fun `should impede call of perceive which is not a boolean, executing nothing`() {
+        // when
+        val impediment = IntentTool.intent("execute", """{"script": "6 * 7", "perceive": "no"}""")
+
+        // then
+        assert(impediment is Phenomenon.Impediment && "perceive" in impediment.reason)
     }
 
     @Test
@@ -131,7 +154,7 @@ class IntentToolTest {
 
         // then
         assert(impediment == Phenomenon.Impediment(
-            "Your call of `execute` carried the `language` \"ruby\", rather than one of kotlin, python, bash, so nothing was executed."
+            "Your call of `execute` carried the `language` \"ruby\", rather than one of kotlin, bash, python, so nothing was executed."
         ))
     }
 

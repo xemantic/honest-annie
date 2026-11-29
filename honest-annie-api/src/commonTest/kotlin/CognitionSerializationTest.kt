@@ -20,7 +20,6 @@ package com.xemantic.annie
 
 import com.xemantic.kotlin.test.assert
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonElement
 import kotlin.test.Test
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
@@ -108,19 +107,19 @@ class CognitionSerializationTest {
     @Test
     fun `should not serialize the properties derived from others`() {
         // when
-        val json: JsonElement = Json.parseToJsonElement(Json.encodeToString(cogitation))
+        val json: Node = parseJson(Json.encodeToString(cogitation))
 
         // then
         assert(json.keys == setOf("constitution", "enunciations", "depth", "computer"))
         assert(json["enunciations"][1].keys == setOf("actant", "initiated", "finalized", "id", "phenomena", "inference"))
         assert(json["enunciations"][1]["inference"].keys == setOf("model", "provider", "tokens", "stop"))
-        assert(json["enunciations"][1]["inference"]["tokens"] == Json.parseToJsonElement("""{"input": 100, "output": 20}"""))
+        assert(json["enunciations"][1]["inference"]["tokens"] == parseJson("""{"input": 100, "output": 20}"""))
     }
 
     @Test
     fun `should serialize texts and data by the refs of their content`() {
         // when
-        val json: JsonElement = Json.parseToJsonElement(Json.encodeToString(cogitation))
+        val json: Node = parseJson(Json.encodeToString(cogitation))
 
         // then
         val phenomena = json["enunciations"][2]["phenomena"]

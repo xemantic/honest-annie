@@ -46,6 +46,7 @@ import com.xemantic.annie.harness.unfold
 import com.xemantic.annie.harness.Skill
 import com.xemantic.annie.harness.annieSkills
 import com.xemantic.annie.harness.skillsListed
+import com.xemantic.annie.harness.using
 import com.xemantic.annie.skill
 import io.github.oshai.kotlinlogging.KotlinLogging
 import java.nio.file.Path
@@ -380,6 +381,9 @@ class HarnessHost(
                 computer?.let(runtime.computers::start)
                 // a cogitation gives the ones it invokes only skills it can use itself, the ones they use among them
                 val skills = ((invocation.skills ?: unfolding.cogitation.skills) + invocation.use).distinct()
+                // the skills it uses preceded by the ones they use, see Skill.uses, given to it along with them,
+                // sorted by name, so that the invocations using the same skills perceive their documents the same, cached
+                val use = this.skills.using(invocation.use.distinct().sorted())
                 val ungranted = skills - unfolding.cogitation.skills.toSet()
                 if (ungranted.isNotEmpty()) {
                     notInvoked("No skill ${ungranted.joinToString()} can be used by the invoking cogitation, " +
@@ -390,7 +394,7 @@ class HarnessHost(
                 invoked.scope.launch {
                     val child = store.load(invocation.id) ?: run {
                         val (constitution, template) = try {
-                            constitutionOf(invocation, unfolding, skills)
+                            constitutionOf(invocation, unfolding, (skills + use).distinct())
                         } catch (e: IllegalArgumentException) {
                             notInvoked(e.message!!)
                             return@launch
@@ -400,20 +404,21 @@ class HarnessHost(
                             cogitation = Cogitation(
                                 constitution = constitution,
                                 // an independent cogitation perceives itself as a root, see Agency.invoke,
-                                // the documents of the skills it uses following its prompt, rather than told in its constitution
+                                // the documents of the skills it uses leading its prompt, rather than told in its constitution,
+                                // a prefix shared by the invocations using the same skills, see Perceived.Text.shared
                                 enunciations = listOf(Enunciation(
                                     actant = if (invocation.independent) unidentified else Actant.INVOKER,
                                     id = invocation.id,
-                                    phenomena = listOf(contents.text(invocation.prompt)) + invocation.use.distinct().mapNotNull { name ->
+                                    phenomena = use.mapNotNull { name ->
                                         this@HarnessHost.skills.find { it.name == name }?.let { contents.skill(name, it.document) }
-                                    }
+                                    } + contents.text(invocation.prompt)
                                 )),
                                 depth = if (invocation.independent) 0 else unfolding.cogitation.depth + 1,
                                 computer = computer ?: unfolding.cogitation.computer,
                                 // the first REPL of a new computer, unless another one is named
                                 repl = invocation.repl ?: if (computer != null) "default" else unfolding.cogitation.repl,
-                                skills = skills,
-                                usedSkills = invocation.use.distinct()
+                                skills = (skills + use).distinct(),
+                                usedSkills = use
                             ),
                             template = template,
                             parent = unfolding.id,
@@ -514,7 +519,8 @@ class HarnessHost(
     /**
      * Keeps the [response] to an invocation of the unfolding [id] among its [Unfolding.outcomes],
      * until it awaits no more invocations: then all of them are appended to its cogitation, in the order of their invocations,
-     * and it is queued for the next step.
+     * and it is queued for the next step, unless the intent invoking them is not perceived, none of them impeded, see [Phenomenon.Intent.perceive]:
+     * then their outcomes are enunciated as its output, and it rests without inferring again.
      */
     private suspend fun respond(id: String, response: Enunciation) {
         val runtime = runtimes.getValue(id)
@@ -528,12 +534,32 @@ class HarnessHost(
             unfolding = unfolding.copy(outcomes = unfolding.outcomes + response)
             val awaited = unfolding.awaited
             logger.info { "[$id] Response to invocation ${response.respondsTo} delivered, ${awaited.size} still awaited" }
+            var answered: Enunciation? = null
             if (awaited.isEmpty()) {
                 val order = unfolding.invoked.map { it.id }
+                val outcomes = unfolding.outcomes.sortedBy { order.indexOf(it.respondsTo) }
+                // the intent invoking them, the last one, as a cogitation awaiting its invocations expresses no other
+                val intent = unfolding.cogitation.enunciations.flatMap { it.phenomena }.filterIsInstance<Phenomenon.Intent>().lastOrNull()
+                val answering = intent?.perceive == false && outcomes.all { outcome ->
+                    outcome.phenomena.isNotEmpty() && outcome.phenomena.none { it is Phenomenon.Impediment }
+                }
+                if (answering) answered = Enunciation(
+                    actant = Actant.SELF,
+                    initiated = outcomes.minOf { it.initiated },
+                    finalized = outcomes.maxOf { it.finalized },
+                    phenomena = outcomes.flatMap { it.phenomena }
+                )
                 unfolding = unfolding.copy(
-                    cogitation = unfolding.outcomes.sortedBy { order.indexOf(it.respondsTo) }.fold(unfolding.cogitation, Cogitation::plus),
+                    cogitation = (outcomes + listOfNotNull(answered)).fold(unfolding.cogitation, Cogitation::plus),
                     outcomes = emptyList()
                 )
+            }
+            if (answered != null) {
+                logger.info { "[$id] Resting with the outcomes of the invocations of the intent not perceived" }
+                val answering = unfolding
+                // in its own scope, as resting cancels the ones of the cogitations it invoked, the responding one among them
+                runtime.scope.launch { settle(answering, runtime, discarded = emptyList()) }
+                return
             }
             store.save(unfolding)
             if (awaited.isEmpty()) {

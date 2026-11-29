@@ -138,10 +138,11 @@ class ConstitutionTest {
         // then
         // the implementation would only fill the context of a cognizer, which needs to know how to call the API
         val documents = annieSkills.map { it.document }
-        assert(constitutions.all { "operator fun CharSequence?.unaryPlus(): Appending\n" in it })
-        assert("operator fun JsonElement.get(key: String): JsonElement\n" in annieSkills.single { it.name == "http" }.document)
+        // a delegation in a single line is shown as it is, telling what it does
+        assert(constitutions.all { "operator fun CharSequence?.unaryPlus(): Appendable = appendable.append(this ?: \"null\")\n" in it })
+        assert("fun parseJson(text: String): Node\n" in annieSkills.single { it.name == "json" }.document)
         assert((constitutions + documents).none {
-            "fun JsonElement.kind()" in it || "appendable.append(" in it || Regex("^expect ", RegexOption.MULTILINE) in it
+            "class JsonNode" in it || Regex("^expect ", RegexOption.MULTILINE) in it
         })
     }
 

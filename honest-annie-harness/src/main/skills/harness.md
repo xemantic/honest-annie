@@ -1,6 +1,6 @@
 ---
 name: harness
-description: The source of the harness unfolding your cogitation, compiled into honest-annie, e.g. to know exactly when it rests, how the result of an intent is perceived, or what happens to the cogitations you invoked.
+description: When you need to know exactly how the harness unfolds your cogitation, e.g. when it rests, how the result of an intent is perceived, or what happens to the cogitations you invoked.
 ---
 # The harness skill
 

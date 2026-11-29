@@ -119,6 +119,20 @@ class AppendableTest {
     }
 
     @Test
+    fun `should evaluate unary plus to the appendable itself`() {
+        // given
+        val report = StringBuilder()
+
+        // when
+        val appended = report { +"dog" + 180 }
+
+        // then
+        assert(appended === report && report.toString() == "dog180")
+        assert(report { +"cow" } === report)
+        assert(StringBuilder().let { builder -> builder { assert((+"x") === builder) } }.toString() == "x")
+    }
+
+    @Test
     fun `should append every part joined with plus after unary plus`() {
         // given
         val digest = "ENSCAFG00845030200"

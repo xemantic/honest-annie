@@ -1,6 +1,6 @@
 ---
 name: python
-description: Python embedded in the harness, keeping its state across your intents, called from your Kotlin scripts or by calls of the `python` language, e.g. for numpy or another package of PyPI an analysis needs.
+description: When an analysis needs Python, e.g. numpy or another package of PyPI, its state kept across your intents.
 ---
 # The python skill
 

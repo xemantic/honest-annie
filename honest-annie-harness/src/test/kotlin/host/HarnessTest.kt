@@ -37,6 +37,7 @@ import com.xemantic.annie.Invocation
 import com.xemantic.annie.id
 import com.xemantic.annie.Phenomenon
 import com.xemantic.annie.harness.cognizer.Cognized
+import com.xemantic.annie.harness.Skill
 import com.xemantic.annie.harness.annieSkills
 import com.xemantic.annie.harness.cognizer.Cognizer
 import com.xemantic.annie.computer.local.InProcessComputerProvider
@@ -78,6 +79,7 @@ class HarnessTest {
     private class ScriptedCognizer(
         private vararg val intents: String,
         private val stop: Inference.Stop? = null,
+        private val perceive: Boolean = true,
         private val invoked: (Cogitation) -> Phenomenon = { text("echo: " + it.prompt) }
     ) : Cognizer {
         val perceived = mutableListOf<Cogitation>()
@@ -85,7 +87,7 @@ class HarnessTest {
             if (cogitation.depth > 0) return Cognized(listOf(invoked(cogitation)))
             perceived += cogitation
             return Cognized(
-                phenomena = listOf(Phenomenon.Intent(script = intents[perceived.size - 1])),
+                phenomena = listOf(Phenomenon.Intent(script = intents[perceived.size - 1], perceive = perceive)),
                 inference = Inference(
                     model = "scripted",
                     provider = "test",
@@ -96,11 +98,15 @@ class HarnessTest {
         }
     }
 
-    /** Unfolds the [cogitation] with the [cognizer]. */
+    /** Unfolds the [cogitation] with the [cognizer], by the [skills] of honest-annie by default. */
     private suspend fun cognize(
         cognizer: Cognizer,
-        cogitation: Cogitation
-    ) = HarnessHost(cognizer, store, contents = testContents, computers = computers).cognize(cogitation)
+        cogitation: Cogitation,
+        skills: List<Skill> = annieSkills
+    ) = HarnessHost(cognizer, store, contents = testContents, computers = computers, skills = skills).cognize(cogitation)
+
+    /** The skills of honest-annie, the `http` one using `json`, see [Skill.uses]. */
+    private val httpUsingJson = annieSkills.map { if (it.name == "http") it.copy(uses = listOf("json")) else it }
 
     /** The root cogitation, which can use every skill, its scripts reading it, as it uses metacognition. */
     private fun cogitation(
@@ -148,6 +154,21 @@ class HarnessTest {
         assert(skill.name == "metacognition" && testContents.readText(skill) == document)
         assert(using.usedSkills == listOf("metacognition"))
         assert(testContents.readText(output.phenomena.single()) == "depth 0")
+    }
+
+    @Test
+    fun `should respond to using a skill with the documents of the skills it uses before its own`() = runTest(timeout = 5.minutes) {
+        // given
+        val cognizer = ScriptedCognizer("agency.use(\"http\")", restingIntent)
+
+        // when
+        cognize(cognizer, cogitation(skills = listOf("http"), usedSkills = emptyList()), httpUsingJson)
+
+        // then
+        val using = cognizer.perceived[1]
+        val documents = using.enunciations.last().phenomena.filterIsInstance<Phenomenon.Skill>()
+        assert(documents.map { it.name } == listOf("json", "http"))
+        assert(using.usedSkills == listOf("json", "http"))
     }
 
     @Test
@@ -208,7 +229,46 @@ class HarnessTest {
     }
 
     @Test
-    fun `should invoke a cogitation perceiving the documents of the skills it uses after its prompt`() = runTest(timeout = 5.minutes) {
+    fun `should invoke a cogitation using the skills the skills of its invocation use`() = runTest(timeout = 5.minutes) {
+        // given
+        val invoked = mutableListOf<Cogitation>()
+        val cognizer = ScriptedCognizer(
+            "agency.invoke(\"sub\", use = listOf(\"http\"))",
+            restingIntent,
+            invoked = { invoked += it; text("done") }
+        )
+
+        // when
+        cognize(cognizer, cogitation(skills = listOf("http"), usedSkills = emptyList()), httpUsingJson)
+
+        // then
+        val sub = invoked.single()
+        assert(sub.usedSkills == listOf("json", "http") && sub.skills == listOf("http", "json"))
+        assert(sub.enunciations.single().phenomena.dropLast(1).map { (it as Phenomenon.Skill).name } == listOf("json", "http"))
+    }
+
+    @Test
+    fun `should invoke a cogitation perceiving the documents of the skills it uses in the same order whichever order they are named in`() = runTest(timeout = 5.minutes) {
+        // given
+        val invoked = mutableListOf<Cogitation>()
+        val cognizer = ScriptedCognizer(
+            "agency.invoke(\"sub\", use = listOf(\"python\", \"http\"))",
+            restingIntent,
+            invoked = { invoked += it; text("done") }
+        )
+
+        // when
+        cognize(cognizer, cogitation(skills = listOf("http", "python"), usedSkills = emptyList()), httpUsingJson)
+
+        // then
+        // sorted by name, each preceded by the ones it uses, so that invocations using the same skills share a cached prefix
+        val sub = invoked.single()
+        assert(sub.usedSkills == listOf("json", "http", "python"))
+        assert(sub.enunciations.single().phenomena.dropLast(1).map { (it as Phenomenon.Skill).name } == listOf("json", "http", "python"))
+    }
+
+    @Test
+    fun `should invoke a cogitation perceiving the documents of the skills it uses before its prompt`() = runTest(timeout = 5.minutes) {
         // given
         val invoked = mutableListOf<Cogitation>()
         val cognizer = ScriptedCognizer(
@@ -225,7 +285,7 @@ class HarnessTest {
         val (http, python) = listOf("http", "python").map { name -> annieSkills.single { it.name == name } }
         assert(sub.skills == listOf("http", "python") && sub.usedSkills == listOf("python"))
         assert(sub.constitution.text == "- `http`: ${http.description}\n- `python`: ${python.description}")
-        val (prompt, skill) = sub.enunciations.single().phenomena
+        val (skill, prompt) = sub.enunciations.single().phenomena
         assert(testContents.readText(prompt) == "sub")
         assert(skill is Phenomenon.Skill && skill.name == "python" && testContents.readText(skill) == python.document)
     }
@@ -527,6 +587,89 @@ class HarnessTest {
         assert(output.phenomena == listOf(text("The answer is 42.")))
         assert(perceived.size == 2)
         assert(perceived[1].enunciations.last().phenomena.first().content == "42")
+    }
+
+    @Test
+    fun `should rest with the value of an intent not perceived as its output without inferring again`() = runTest(timeout = 5.minutes) {
+        // given
+        val cognizer = ScriptedCognizer("6 * 7", perceive = false)
+
+        // when
+        val output = cognize(cognizer, cogitation())
+
+        // then
+        assert(cognizer.perceived.size == 1)
+        assert(output.phenomena.map { it.content } == listOf("42"))
+    }
+
+    @Test
+    fun `should rest with what an intent not perceived enunciated followed by its value`() = runTest(timeout = 5.minutes) {
+        // given
+        val cognizer = ScriptedCognizer("agency.enunciate(\"a\")\n\"b\"", perceive = false)
+
+        // when
+        val output = cognize(cognizer, cogitation())
+
+        // then
+        assert(cognizer.perceived.size == 1)
+        assert(output.phenomena.map { it.content } == listOf("a", "b"))
+    }
+
+    @Test
+    fun `should perceive the failure of an intent not perceived and infer again`() = runTest(timeout = 5.minutes) {
+        // given
+        val cognizer = ScriptedCognizer("error(\"boom\")", restingIntent, perceive = false)
+
+        // when
+        val output = cognize(cognizer, cogitation())
+
+        // then
+        assert(cognizer.perceived.size == 2)
+        assert(cognizer.perceived[1].enunciations.last().phenomena.first() is Phenomenon.Impediment)
+        assert(output.phenomena == listOf(text("rested")))
+    }
+
+    @Test
+    fun `should rest with the outcomes of the cogitations invoked by an intent not perceived as its output without inferring again`() = runTest(timeout = 5.minutes) {
+        // given
+        val cognizer = ScriptedCognizer("agency.invoke(\"a\")\nagency.invoke(\"b\")", perceive = false)
+
+        // when
+        val output = cognize(cognizer, cogitation())
+
+        // then
+        assert(cognizer.perceived.size == 1)
+        assert(output.phenomena == listOf(text("echo: a"), text("echo: b")))
+    }
+
+    @Test
+    fun `should deliver the outcome of a cogitation invoked by an intent not perceived of an invoked one to its invoker`() = runTest(timeout = 5.minutes) {
+        // given
+        val cognizer = ScriptedCognizer(
+            "agency.invoke(\"middle\")",
+            respondedIntent,
+            invoked = { if (it.depth == 1) Phenomenon.Intent(script = "agency.invoke(\"leaf\")", perceive = false) else text("leaf answer") }
+        )
+
+        // when
+        val output = cognize(cognizer, cogitation())
+
+        // then
+        assert(output.phenomena.map { it.content } == listOf("leaf answer"))
+    }
+
+    @Test
+    fun `should perceive the outcome of a cogitation invoked by an intent not perceived once it is impeded`() = runTest(timeout = 5.minutes) {
+        // given
+        val cognizer = ScriptedCognizer("agency.invoke(\"a\")", restingIntent, perceive = false, invoked = { error("boom") })
+
+        // when
+        val output = cognize(cognizer, cogitation())
+
+        // then
+        assert(cognizer.perceived.size == 2)
+        assert(cognizer.perceived[1].outcomes.single().phenomena.single() is Phenomenon.Impediment)
+        assert(output.phenomena == listOf(text("rested")))
     }
 
     @Test

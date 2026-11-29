@@ -128,14 +128,14 @@ class CogitationRecorderTest {
     }
 
     @Test
-    fun `should record document of skill used from the start after the prompt`() = runTest {
+    fun `should record document of skill used from the start before the prompt`() = runTest {
         // given
         val recordingDir = createTempDirectory("cogitations")
         val cogitation = Cogitation(
             constitution = Constitution("", "test-model"),
             enunciations = listOf(Enunciation(
                 actant = Actant.INVOKER,
-                phenomena = listOf(text("sub"), testContents.skill("python", "# The python skill"))
+                phenomena = listOf(testContents.skill("python", "# The python skill"), text("sub"))
             ))
         )
 
@@ -147,8 +147,8 @@ class CogitationRecorderTest {
         val files = root.listDirectoryEntries().map { it.name }.sorted() - setOf(
             "cogitation.md", "constitution.md", "inferences.json"
         )
-        assert(files == listOf("001-1-invoker-text.md", "001-2-invoker-skill.md"))
-        assert(root.resolve("001-2-invoker-skill.md").readText() == "# The python skill")
+        assert(files == listOf("001-1-invoker-skill.md", "001-2-invoker-text.md"))
+        assert(root.resolve("001-1-invoker-skill.md").readText() == "# The python skill")
     }
 
     @Test
@@ -471,6 +471,27 @@ class CogitationRecorderTest {
                 "[\n  {\"path\": \"/app/f.py\", \"old\": \"    return 1\\n\", \"new\": \"    \\\"\\\"\\\"Docstring.\\\"\\\"\\\"\\n\"},\n" +
                 "  {\"path\": \"/app/g.py\", \"new\": \"x\\n\"}\n]\n")
         assert("[intent](001-1-self-intent.kts) [edits](001-1-self-edits.json)" in root.resolve("cogitation.md").readText())
+    }
+
+    @Test
+    fun `should mark intent not perceived in the index`() = runTest {
+        // given
+        val recordingDir = createTempDirectory("cogitations")
+        val cogitation = Cogitation(
+            constitution = Constitution("", "test-model"),
+            enunciations = listOf(
+                Enunciation(actant = Actant.SELF, phenomena = listOf(Phenomenon.Intent(script = "6 * 7", perceive = false))),
+                Enunciation(actant = Actant.SELF, phenomena = listOf(Phenomenon.Intent(script = "6 * 7")))
+            )
+        )
+
+        // when
+        CogitationRecorder(recordingDir, testContents).record(cogitation)
+
+        // then
+        val index = recordingDir.listDirectoryEntries().single().resolve("cogitation.md").readText()
+        assert("[intent](001-1-self-intent.kts) not perceived |" in index)
+        assert("[intent](002-1-self-intent.kts) |" in index)
     }
 
 }

@@ -386,11 +386,13 @@ private fun timedOut(timeout: Duration): String =
  * e.g. `Phenomenon`, without importing it: one forgetting to was the most frequent failure of an intent,
  * costing a whole step to fix, whatever the model. An import of a snippet stays visible to the later ones.
  * So are durations, e.g. `10.minutes` timing out `agency.bash`, and paths, e.g. `Path(file).writeText(…)`,
- * whose missing imports failed whole intents of edits, to be sent again.
+ * whose missing imports failed whole intents of edits, to be sent again,
+ * and `File`, which models reach for rather than for paths, forgetting to import it.
  */
 private const val DEFAULT_IMPORTS = """
 import com.xemantic.annie.*
 import kotlin.io.path.*
+import java.io.File
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds

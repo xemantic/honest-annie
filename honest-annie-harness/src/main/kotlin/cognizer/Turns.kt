@@ -43,7 +43,11 @@ sealed interface Turn<out P> {
 
 /** What the model perceives in a [Turn.User]. */
 sealed interface Perceived {
-    data class Text(val text: String) : Perceived
+    /**
+     * @property shared whether the text ends a prefix shared by other cogitations, never merged with the text following it,
+     * e.g. the document of a skill leading the task of a cogitation invoked using it, cached up to the last one by a cognizer caching explicitly.
+     */
+    data class Text(val text: String, val shared: Boolean = false) : Perceived
     /**
      * The [bytes] of a [Phenomenon.Data] passed to the model as is, of the [mediaType] detected from them, not the declared one:
      * the cogitation is replayed at every inference, so data which an API rejects would impede all of them.
@@ -98,7 +102,8 @@ private val imageMediaTypes = setOf(MediaType.JPEG, MediaType.PNG, MediaType.GIF
 /**
  * What the cognizer expressed in an inference, see [isExpressed], becomes assistant turns: its intents, monologues and texts.
  * Everything else is perceived in user turns,
- * headed by the actant of the enunciation, or as an outcome, see [Enunciation.isOutcome], the first one by the depth of the cogitation too.
+ * headed by the actant of the enunciation, or as an outcome, see [Enunciation.isOutcome], the first one by the depth of the cogitation too,
+ * the documents of the skills leading the task each perceived apart before its heading, see [Perceived.Text.shared].
  * The role follows the expression, not the actant:
  * the output an intent enunciates, and the output of an invoked cogitation, are enunciated by [Actant.Type.SELF], yet perceived.
  * The execution of an intent, expressed as a tool call, is perceived as its [Perceived.Result]:
@@ -141,8 +146,14 @@ fun <P> Cogitation.toTurns(
             conclude()
         }
         var headed = false
+        // the documents of the skills leading the task, a prefix shared by the cogitations invoked using the same skills
+        var leading = enunciationIndex == 0
         enunciation.phenomena.forEachIndexed { phenomenonIndex, phenomenon ->
+            leading = leading && phenomenon is Phenomenon.Skill
             when (phenomenon) {
+                is Phenomenon.Skill if leading -> turns.replaceUserParts(
+                    turns.userParts() + Perceived.Text(phenomenon.toText(contents, cut = false, enunciationIndex, phenomenonIndex), shared = true)
+                )
                 is Intent -> {
                     turns.appendAssistant(intent(phenomenon))
                     called = phenomenon
@@ -166,11 +177,12 @@ fun <P> Cogitation.toTurns(
     if (result != null) conclude()
     val first = turns.indexOfFirst { it is Turn.User }
     if (first >= 0) {
-        // the first user turn always starts with the text heading the enunciation of the task
+        // the first user turn always starts with the depth of the cogitation, followed by the documents of the skills leading its task,
+        // or the text heading the enunciation of the task
         val parts = (turns[first] as Turn.User).parts
         val heading = parts.first()
         if (heading is Perceived.Text) {
-            turns[first] = Turn.User(listOf(Perceived.Text("<annie:cogitation depth=\"$depth\"/>\n${heading.text}")) + parts.drop(1))
+            turns[first] = Turn.User(listOf(heading.copy(text = "<annie:cogitation depth=\"$depth\"/>\n${heading.text}")) + parts.drop(1))
         }
     }
     return turns
@@ -219,10 +231,10 @@ private fun <P> MutableList<Turn<P>>.replaceUserParts(parts: List<Perceived>) {
     if (lastOrNull() is Turn.User) this[lastIndex] = Turn.User(parts) else this += Turn.User(parts)
 }
 
-/** Consecutive text is merged into a single part, an attachment always following its markup. */
+/** Consecutive text is merged into a single part, never into a shared one, see [Perceived.Text.shared], an attachment always following its markup. */
 private fun MutableList<Perceived>.appendText(text: String) {
     val lastPart = lastOrNull()
-    if (lastPart is Perceived.Text) this[lastIndex] = Perceived.Text("${lastPart.text}\n\n$text") else this += Perceived.Text(text)
+    if (lastPart is Perceived.Text && !lastPart.shared) this[lastIndex] = Perceived.Text("${lastPart.text}\n\n$text") else this += Perceived.Text(text)
 }
 
 private fun <P> MutableList<Turn<P>>.appendAssistant(part: P) {

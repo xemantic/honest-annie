@@ -1,6 +1,6 @@
 ---
 name: http
-description: HTTP requests from your scripts, e.g. to the REST APIs of databases and services, through a shared client decoding JSON, and the navigation of JSON of an unknown shape.
+description: When your scripts need data of the web, e.g. of the REST APIs of databases and services.
 ---
 # The http skill
 
@@ -9,33 +9,17 @@ use it, rather than creating a client of your own,
 and receive JSON decoded, rather than parsing its text yourself.
 Its functions suspend, like the ones of `agency`.
 
-To explore JSON of a shape you don't know yet, receive it as `JsonElement`,
-and navigate it as in JavaScript or Python, with the functions of the API, e.g.:
+To explore JSON of a shape you don't know yet, receive it as `JsonElement`, and navigate its `.node`,
+of the json skill, used along with this one, e.g.:
 
 ```kotlin
 import io.ktor.client.call.*
 import io.ktor.client.request.*
 import kotlinx.serialization.json.*
 
-val item = http.get("https://api.example.com/items/42").body<JsonElement>()
-val tags = item["tags"].list.filter { it["active"].boolean }.map { it["label"].string }
-buildString {
-    +"${item["name"].string}: ${item["stock"]["count"].int} in stock, price ${item.getOrNull("price")?.double}\n"
-    for (tag in tags) +"- $tag\n"
-}
+val item = http.get("https://api.example.com/items/42").body<JsonElement>().node
+"${item["name"].string}: ${item["stock"]["count"].int} in stock"
 ```
-
-Build a digest of many lines with `buildString { }`, appending each with `+`, see `unaryPlus` of the API.
-
-Receive `JsonElement`, not `JsonObject`, whose own `get` returns a nullable value instead.
-An absent key fails, naming the keys present, so a wrong guess shows you the shape;
-read an optional one with `getOrNull(key)`, and list them with `keys`.
-
-The functions of the API navigating JSON:
-
-````kotlin
-{{json}}
-````
 
 Once you know the shape, or to send JSON, declare `@Serializable` data classes matching it, with only the fields you need, e.g.:
 
@@ -74,7 +58,7 @@ import kotlinx.serialization.json.*
 val permits = Semaphore(5)
 val items = coroutineScope {
     ids.map { id ->
-        async { permits.withPermit { http.get("https://api.example.com/items/$id").body<JsonElement>() } }
+        async { permits.withPermit { http.get("https://api.example.com/items/$id").body<JsonElement>().node } }
     }.awaitAll()
 }
 ```
