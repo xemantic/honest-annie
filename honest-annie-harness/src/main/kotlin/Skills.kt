@@ -24,11 +24,13 @@ import com.xemantic.annie.Agency
  * A skill a cogitation can use, see [Agency.use]: listed in its constitution by its [name] and [description],
  * telling when to use it, while its [document] is perceived once it is used, as a [com.xemantic.annie.Phenomenon.Skill],
  * so that the constitution of a cogitation stays the same, whichever skills it uses.
+ * @property uses the skills it uses, used with it, before it, e.g. `json` by `http`, whose document relies on the one of `json`.
  */
 data class Skill(
     val name: String,
     val description: String,
-    val document: String
+    val document: String,
+    val uses: List<String> = emptyList()
 )
 
 /** The placeholder of a constitution replaced with the skills of its cogitation, see [skillsListed]. */
@@ -47,8 +49,10 @@ val annieSkills: List<Skill> by lazy {
  * ---
  * name: http
  * description: HTTP requests from your scripts
+ * uses: json
  * ---
  * ```
+ * where `uses`, optional, lists the skills it uses, separated by commas, see [Skill.uses].
  */
 fun skillOf(markdown: String): Skill {
     val lines = markdown.trim().lines()
@@ -59,8 +63,24 @@ fun skillOf(markdown: String): Skill {
     return Skill(
         name = checkNotNull(fields["name"]) { "No name of the skill" },
         description = checkNotNull(fields["description"]) { "No description of the skill ${fields["name"]}" },
-        document = lines.drop(end + 1).joinToString("\n").trim()
+        document = lines.drop(end + 1).joinToString("\n").trim(),
+        uses = fields["uses"]?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
     )
+}
+
+/**
+ * The [names] of the skills used, each preceded by the ones it uses, see [Skill.uses], transitively, each name once,
+ * a name of none of these skills kept as it is.
+ */
+fun List<Skill>.using(names: List<String>): List<String> {
+    val used = LinkedHashSet<String>()
+    fun use(name: String, path: Set<String>) {
+        if (name in used || name in path) return
+        find { it.name == name }?.uses?.forEach { use(it, path + name) }
+        used += name
+    }
+    names.forEach { use(it, emptySet()) }
+    return used.toList()
 }
 
 /** The skills of these [names], one per line, by its name and description, or `none` when there are none. */

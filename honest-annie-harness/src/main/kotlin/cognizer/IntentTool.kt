@@ -53,7 +53,7 @@ object IntentTool {
             "of Kotlin coded against the API of the constitution, of Python, or of bash. " +
             "Its result is where the edits were applied, and what the script evaluated to, or printed, or the error failing it, " +
             "followed by the outcomes of the cogitations it invoked, once all of them rest, " +
-            "unless it enunciated your output, which ends the cogitation."
+            "unless it enunciated your output, or is not to be perceived, which ends the cogitation."
 
     const val EDITS: String = "edits"
 
@@ -62,6 +62,8 @@ object IntentTool {
     private const val LANGUAGE: String = "language"
 
     private const val TIMEOUT: String = "timeout"
+
+    private const val PERCEIVE: String = "perceive"
 
     /** The names of the languages of the scripts, as the model gives them, see [Phenomenon.Intent.Language]. */
     private val LANGUAGES: Map<String, Phenomenon.Intent.Language> = Phenomenon.Intent.Language.entries.associateBy { it.id }
@@ -73,7 +75,8 @@ object IntentTool {
      * The input of the tool, only describing its JSON schema:
      * the input is parsed leniently by [intent] instead, as models send malformed edits a decoding would only refuse.
      * Its properties are in the order of the execution, which models tend to write the arguments in:
-     * where to execute, then the edits applied first, then the language, framing the script before it is written, then the script itself.
+     * where to execute, then the edits applied first, then the language, framing the script before it is written, then the script itself,
+     * and last whether its result is perceived, decided once the script is written.
      */
     @Serializable
     private class Input(
@@ -100,7 +103,13 @@ object IntentTool {
                 "A bash process is destroyed, while Kotlin or Python code blocking its thread, rather than suspending, runs to its end, " +
                 "and the next calls wait for it."
         )
-        val timeout: Double? = null
+        val timeout: Double? = null,
+        @Description(
+            "Whether you perceive the result of the call, `true` when omitted. " +
+                "`false` when what the script evaluates to, prints or enunciates, or the outcomes of the cogitations it invokes, is your whole answer: " +
+                "it becomes your output, never perceived by you, ending your cogitation, unless the call fails, which you perceive."
+        )
+        val perceive: Boolean? = null
     )
 
     /** An edit of the [Input], see [Edit]. */
@@ -129,7 +138,7 @@ object IntentTool {
     )
 
     /**
-     * The JSON schema of the properties of the input of the tool, none of them required: the REPL, the [EDITS], the language, the [PARAMETER], and its timeout,
+     * The JSON schema of the properties of the input of the tool, none of them required: the REPL, the [EDITS], the language, the [PARAMETER], its timeout, and whether it is perceived,
      * the language a string of the names of [Phenomenon.Intent.Language], added here, as the enum of the API carries no names of its serialization.
      */
     @Suppress("UNCHECKED_CAST")
@@ -143,7 +152,7 @@ object IntentTool {
         }
     }
 
-    /** The input of the call of the tool expressing the [intent], replayed: its REPL, edits, language, script, and timeout, when given. */
+    /** The input of the call of the tool expressing the [intent], replayed: its REPL, edits, language, script, timeout, and not being perceived, when given. */
     fun input(intent: Phenomenon.Intent): Map<String, Any> = buildMap {
         // in the order of the properties of the input, see Input
         intent.repl?.let { put(REPL, it) }
@@ -158,12 +167,13 @@ object IntentTool {
         if (intent.language != Phenomenon.Intent.Language.KOTLIN) put(LANGUAGE, intent.language.id)
         put(PARAMETER, intent.script)
         intent.timeout?.let { put(TIMEOUT, it.seconds()) }
+        if (!intent.perceive) put(PERCEIVE, false)
     }
 
     /**
      * The intent expressed by a tool call, calling the tool of the [name] with the [arguments] in JSON:
      * its [PARAMETER], or, when it is missing, the only other text argument of the call, as a model may name it otherwise, e.g. `code`,
-     * of the REPL, language and timeout of the call, read leniently, e.g. a number sent as a text.
+     * of the REPL, language, timeout and perceiving of the call, read leniently, e.g. a number or a boolean sent as a text.
      * A call of another tool, or without a script, e.g. of arguments cut short, is an [Phenomenon.Impediment] instead,
      * responded to by the harness, so that the cognizer can express its intent again,
      * rather than its commentary along the call ending the cogitation as its answer.
@@ -215,6 +225,9 @@ object IntentTool {
             node.number()?.takeIf { it > 0 && it.isFinite() }?.let { (it * 1000).roundToLong().milliseconds }
                 ?: return impeded(TIMEOUT, node, "a positive number of seconds")
         }
+        val perceive = input?.given(PERCEIVE)?.let { node ->
+            node.boolean() ?: return impeded(PERCEIVE, node, "a boolean")
+        } ?: true
         val script = input?.let {
             it.get(PARAMETER)?.takeIf { node -> node.isTextual }
                 ?: it.properties().filter { (key, _) -> key !in ARGUMENTS }.map { (_, value) -> value }.singleOrNull()?.takeIf { node -> node.isTextual }
@@ -226,11 +239,11 @@ object IntentTool {
                         "its arguments begin with ${arguments.take(200)}"
             )
         }
-        return Phenomenon.Intent(repl = repl, edits = edits, language = language, script = script, timeout = timeout)
+        return Phenomenon.Intent(repl = repl, edits = edits, language = language, script = script, timeout = timeout, perceive = perceive)
     }
 
     /** The arguments of the call other than its script, see [intent]. */
-    private val ARGUMENTS = setOf(REPL, EDITS, LANGUAGE, TIMEOUT)
+    private val ARGUMENTS = setOf(REPL, EDITS, LANGUAGE, TIMEOUT, PERCEIVE)
 
     /** The value of the [argument] of this input, `null` when it is absent or `null`. */
     private fun JsonNode.given(argument: String): JsonNode? = get(argument)?.takeUnless { it.isNull }
@@ -239,6 +252,13 @@ object IntentTool {
     private fun JsonNode.number(): Double? = when {
         isNumber -> asDouble()
         isTextual -> asText().trim().toDoubleOrNull()
+        else -> null
+    }
+
+    /** This JSON boolean, or a boolean sent as a text, `null` when it is neither. */
+    private fun JsonNode.boolean(): Boolean? = when {
+        isBoolean -> asBoolean()
+        isTextual -> asText().trim().lowercase().toBooleanStrictOrNull()
         else -> null
     }
 

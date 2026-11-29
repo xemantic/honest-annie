@@ -115,9 +115,11 @@ sealed interface Phenomenon {
         val language: Language = Language.KOTLIN,
         val script: String,
         val timeout: Duration? = null,
+        /** `false` when its result is the output, ending the cogitation, unless it fails */
+        val perceive: Boolean = true,
         val id: String = randomId()
     ) : Phenomenon {
-        enum class Language { KOTLIN, PYTHON, BASH }
+        enum class Language { KOTLIN, BASH, PYTHON }
     }
     @Serializable
     data class Text(
@@ -126,16 +128,12 @@ sealed interface Phenomenon {
         val lines: Int,
         val contentType: String = "text/markdown"
     ) : Phenomenon
-    /** The document of the skill of the [name], perceived once it is used, see [Agency.use], or after the prompt of a cogitation invoked using it */
+    /** The document of the skill of the [name], perceived once it is used, see [Agency.use], or before the prompt of a cogitation invoked using it */
     @Serializable
     data class Skill(val name: String, val ref: String) : Phenomenon
     /** e.g. image, PDF, etc. */
     @Serializable
-    data class Data(
-        val ref: String,
-        val size: Long,
-        val contentType: String
-    ) : Phenomenon
+    data class Data(val ref: String, val size: Long, val contentType: String) : Phenomenon
     /** What impeded an intent, as the [reason] for it, see [Agency.impede]. */
     @Serializable
     data class Impediment(val reason: String) : Phenomenon

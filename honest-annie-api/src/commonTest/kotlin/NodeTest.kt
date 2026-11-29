@@ -24,9 +24,9 @@ import kotlinx.serialization.json.JsonElement
 import kotlin.test.Test
 import kotlin.test.assertFailsWith
 
-class JsonNavigationTest {
+class NodeTest {
 
-    private val gene: JsonElement = Json.parseToJsonElement("""
+    private val gene: Node = parseJson("""
         {
           "id": "ENSG00000115263",
           "start": 162142877,
@@ -38,6 +38,50 @@ class JsonNavigationTest {
           ]
         }
     """.trimIndent())
+
+    @Test
+    fun `should navigate JSON received as JsonElement as a node`() {
+        // given
+        val received: JsonElement = Json.parseToJsonElement("""{"Transcript": [{"id": "ENST1"}]}""")
+
+        // when
+        val id = received.node["Transcript"][0]["id"].string
+
+        // then
+        assert(id == "ENST1")
+    }
+
+    @Test
+    fun `should parse JSON Lines skipping blank ones`() {
+        // when
+        val entries = parseJsonLines("{\"type\": \"user\"}\n\n{\"type\": \"assistant\"}\n")
+
+        // then
+        assert(entries.map { it["type"].string } == listOf("user", "assistant"))
+    }
+
+    @Test
+    fun `should fail on malformed JSON line naming its number`() {
+        // when
+        val exception = assertFailsWith<IllegalArgumentException> { parseJsonLines("{\"a\": 1}\n{\"a\": \n") }
+
+        // then
+        assert(exception.message!!.startsWith("Malformed JSON of line 2: "))
+    }
+
+    @Test
+    fun `should render node as its JSON`() {
+        // when
+        val translation = gene["Transcript"][1]["Translation"].toString()
+
+        // then
+        assert(translation == """{"id":"ENSP2","length":180}""")
+    }
+
+    @Test
+    fun `should equal node of the same JSON`() {
+        assert(gene["Transcript"][1]["Translation"] == parseJson("""{"id": "ENSP2", "length": 180}"""))
+    }
 
     @Test
     fun `should navigate JSON by keys and indices`() {
@@ -55,6 +99,23 @@ class JsonNavigationTest {
     @Test
     fun `should iterate JSON array as list`() {
         assert(gene["Transcript"].list.first { it["is_canonical"].boolean }["id"].string == "ENST2")
+    }
+
+    @Test
+    fun `should read JSON array as list or null when not an array`() {
+        // given
+        val messages = parseJson("""[{"content": "plain"}, {"content": [{"type": "text", "text": "block"}]}]""")
+
+        // when
+        val texts = messages.list.map { message ->
+            val content = message["content"]
+            content.listOrNull?.map { it["text"].string } ?: listOf(content.string)
+        }
+
+        // then
+        assert(texts == listOf(listOf("plain"), listOf("block")))
+        assert(gene.listOrNull == null)
+        assert(gene["description"].listOrNull == null)
     }
 
     @Test
@@ -109,7 +170,7 @@ class JsonNavigationTest {
     @Test
     fun `should read 1 and 0 as booleans as Ensembl encodes them`() {
         // given
-        val transcript = Json.parseToJsonElement("""{"is_canonical": 1, "is_obsolete": 0}""")
+        val transcript = parseJson("""{"is_canonical": 1, "is_obsolete": 0}""")
 
         // when
         val canonical = transcript["is_canonical"].boolean
@@ -123,7 +184,7 @@ class JsonNavigationTest {
     @Test
     fun `should fail on reading other number as boolean`() {
         // given
-        val transcript = Json.parseToJsonElement("""{"exons": 6}""")
+        val transcript = parseJson("""{"exons": 6}""")
 
         // when
         val exception = assertFailsWith<IllegalStateException> { transcript["exons"].boolean }
@@ -135,7 +196,7 @@ class JsonNavigationTest {
     @Test
     fun `should read primitives of JSON as null when absent or of another kind`() {
         // given
-        val transcript = Json.parseToJsonElement(
+        val transcript = parseJson(
             """{"is_canonical": 1, "length": 1118, "gc": 0.52, "id": "ENSCAFT1", "version": "3", "phase": null, "Exon": []}"""
         )
 

@@ -18,6 +18,8 @@
 
 package com.xemantic.annie
 
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -29,67 +31,91 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
 
-// The implementation of the navigation of JSON declared in Json.kt, kept out of the constitutions.
-// Import the extensions of kotlinx.serialization.json by name, never by a star import, see CLAUDE.md.
+// The implementation of the nodes of JSON declared in Json.kt, kept out of the constitutions.
 
-actual operator fun JsonElement.get(key: String): JsonElement = when (this) {
-    is JsonObject -> get(key) ?: throw NoSuchElementException(
-        "No key \"$key\" in JSON object of keys: ${keys.joinToString()}"
-    )
-    else -> error("Key \"$key\" of JSON ${kind()}, not object")
+actual val JsonElement.node: Node get() = JsonNode(this)
+
+actual fun parseJson(text: String): Node = Json.parseToJsonElement(text).node
+
+actual fun parseJsonLines(text: String): List<Node> = text.lines().mapIndexedNotNull { index, line ->
+    if (line.isBlank()) null else try {
+        parseJson(line)
+    } catch (e: SerializationException) {
+        throw IllegalArgumentException("Malformed JSON of line ${index + 1}: ${e.message}", e)
+    }
 }
 
-actual fun JsonElement.getOrNull(key: String): JsonElement? = when (this) {
-    is JsonObject -> get(key)?.takeUnless { it is JsonNull }
-    else -> error("Key \"$key\" of JSON ${kind()}, not object")
-}
+/** The [Node] of the [element]. */
+private class JsonNode(private val element: JsonElement) : Node {
 
-actual operator fun JsonElement.get(index: Int): JsonElement = when (this) {
-    is JsonArray -> getOrNull(index) ?: throw IndexOutOfBoundsException(
-        "No index $index in JSON array of size $size"
-    )
-    else -> error("Index $index of JSON ${kind()}, not array")
-}
+    override fun get(key: String): Node = when (element) {
+        is JsonObject -> element[key]?.node ?: throw NoSuchElementException(
+            "No key \"$key\" in JSON object of keys: ${element.keys.joinToString()}"
+        )
+        else -> error("Key \"$key\" of JSON ${kind()}, not object")
+    }
 
-actual val JsonElement.keys: Set<String> get() = (this as? JsonObject)?.keys ?: error("Keys of JSON ${kind()}, not object")
+    override fun getOrNull(key: String): Node? = when (element) {
+        is JsonObject -> element[key]?.takeUnless { it is JsonNull }?.node
+        else -> error("Key \"$key\" of JSON ${kind()}, not object")
+    }
 
-actual val JsonElement.list: List<JsonElement> get() = this as? JsonArray ?: error("List of JSON ${kind()}, not array")
+    override fun get(index: Int): Node = when (element) {
+        is JsonArray -> element.getOrNull(index)?.node ?: throw IndexOutOfBoundsException(
+            "No index $index in JSON array of size ${element.size}"
+        )
+        else -> error("Index $index of JSON ${kind()}, not array")
+    }
 
-actual val JsonElement.string: String get() = primitive("String").content
+    override val keys: Set<String> get() = (element as? JsonObject)?.keys ?: error("Keys of JSON ${kind()}, not object")
 
-actual val JsonElement.int: Int get() = primitive("Int").intOrNull ?: error("Int of JSON $this")
+    override val list: List<Node> get() = listOrNull ?: error("List of JSON ${kind()}, not array")
 
-actual val JsonElement.long: Long get() = primitive("Long").longOrNull ?: error("Long of JSON $this")
+    override val listOrNull: List<Node>? get() = (element as? JsonArray)?.map { it.node }
 
-actual val JsonElement.double: Double get() = primitive("Double").doubleOrNull ?: error("Double of JSON $this")
+    override val string: String get() = primitive("String").content
 
-actual val JsonElement.boolean: Boolean get() = primitive("Boolean").toBoolean() ?: error("Boolean of JSON $this")
+    override val int: Int get() = primitive("Int").intOrNull ?: error("Int of JSON $element")
 
-actual val JsonElement.contentOrNull: String? get() = (this as? JsonPrimitive)?.contentOrNull
+    override val long: Long get() = primitive("Long").longOrNull ?: error("Long of JSON $element")
 
-actual val JsonElement.intOrNull: Int? get() = (this as? JsonPrimitive)?.intOrNull
+    override val double: Double get() = primitive("Double").doubleOrNull ?: error("Double of JSON $element")
 
-actual val JsonElement.longOrNull: Long? get() = (this as? JsonPrimitive)?.longOrNull
+    override val boolean: Boolean get() = primitive("Boolean").toBoolean() ?: error("Boolean of JSON $element")
 
-actual val JsonElement.doubleOrNull: Double? get() = (this as? JsonPrimitive)?.doubleOrNull
+    override val contentOrNull: String? get() = (element as? JsonPrimitive)?.contentOrNull
 
-actual val JsonElement.booleanOrNull: Boolean? get() = (this as? JsonPrimitive)?.toBoolean()
+    override val intOrNull: Int? get() = (element as? JsonPrimitive)?.intOrNull
 
-private fun JsonPrimitive.toBoolean(): Boolean? = booleanOrNull ?: if (isString) null else when (content) {
-    "1" -> true
-    "0" -> false
-    else -> null
-}
+    override val longOrNull: Long? get() = (element as? JsonPrimitive)?.longOrNull
 
-private fun JsonElement.primitive(type: String): JsonPrimitive = when (this) {
-    is JsonNull -> error("$type of JSON null")
-    is JsonPrimitive -> this
-    else -> error("$type of JSON ${kind()}, not primitive: ${toString().take(200)}")
-}
+    override val doubleOrNull: Double? get() = (element as? JsonPrimitive)?.doubleOrNull
 
-private fun JsonElement.kind(): String = when (this) {
-    is JsonObject -> "object"
-    is JsonArray -> "array"
-    is JsonNull -> "null"
-    is JsonPrimitive -> "primitive"
+    override val booleanOrNull: Boolean? get() = (element as? JsonPrimitive)?.toBoolean()
+
+    override fun toString(): String = element.toString()
+
+    override fun equals(other: Any?): Boolean = other is JsonNode && element == other.element
+
+    override fun hashCode(): Int = element.hashCode()
+
+    private fun JsonPrimitive.toBoolean(): Boolean? = booleanOrNull ?: if (isString) null else when (content) {
+        "1" -> true
+        "0" -> false
+        else -> null
+    }
+
+    private fun primitive(type: String): JsonPrimitive = when (element) {
+        is JsonNull -> error("$type of JSON null")
+        is JsonPrimitive -> element
+        else -> error("$type of JSON ${kind()}, not primitive: ${element.toString().take(200)}")
+    }
+
+    private fun kind(): String = when (element) {
+        is JsonObject -> "object"
+        is JsonArray -> "array"
+        is JsonNull -> "null"
+        is JsonPrimitive -> "primitive"
+    }
+
 }

@@ -1,6 +1,6 @@
 ---
 name: metacognition
-description: Perceiving your own cogitation by a script, e.g. to parse the outcomes of the cogitations you invoked, or to read the rest of a text cut in what you perceived.
+description: When a script needs to perceive your own cogitation, e.g. to parse the outcomes of the cogitations you invoked, or to read the rest of a text cut in what you perceived.
 ---
 # The metacognition skill
 

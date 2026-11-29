@@ -20,41 +20,46 @@ package com.xemantic.annie
 
 import kotlinx.serialization.json.JsonElement
 
-/*
- * Navigating JSON of an unknown shape, received e.g. with `http.get(url).body<JsonElement>()`,
- * as in JavaScript or Python, e.g. `gene["Transcript"][0]["Translation"]["id"].string`.
- * Each one fails on JSON of another kind, or on an absent key or index, telling what there is instead.
+/**
+ * A node of data of an unknown shape, e.g. of JSON, navigated as in JavaScript or Python,
+ * e.g. `gene["Transcript"][0]["Translation"]["id"].string`.
+ * Each accessor fails on a node of another kind, or on an absent key or index, telling what there is instead.
+ * Its `toString` is its JSON, so that it is equal to a node of the same JSON.
  */
+interface Node {
+    /** @throws NoSuchElementException if the [key] is absent, naming the keys present */
+    operator fun get(key: String): Node
+    /** `null` when the [key] is absent, or its value is `null`. */
+    fun getOrNull(key: String): Node?
+    /** @throws IndexOutOfBoundsException if the [index] is out of bounds, naming the size */
+    operator fun get(index: Int): Node
+    val keys: Set<String>
+    val list: List<Node>
+    /** The elements of this array, `null` when it is not one, e.g. `content.listOrNull?.map { it["text"].string } ?: listOf(content.string)`. */
+    val listOrNull: List<Node>?
+    /** The content of a string, or of a number or boolean, as written. */
+    val string: String
+    val int: Int
+    val long: Long
+    val double: Double
+    /** Also `1` or `0`, as some APIs encode booleans, e.g. `is_canonical` of Ensembl. */
+    val boolean: Boolean
+    /*
+     * The same values, `null` for `null`, or for a node of another kind, e.g. an object, or text not being a number,
+     * e.g. `transcript.getOrNull("phase")?.intOrNull ?: 0`.
+     */
+    val contentOrNull: String?
+    val intOrNull: Int?
+    val longOrNull: Long?
+    val doubleOrNull: Double?
+    val booleanOrNull: Boolean?
+}
 
-/** The value of the [key] of this JSON object, failing when absent, naming the keys present. */
-expect operator fun JsonElement.get(key: String): JsonElement
+/** The node of this JSON, e.g. received by `http.get(url).body<JsonElement>().node`. */
+expect val JsonElement.node: Node
 
-/** The value of the [key] of this JSON object, `null` when absent or JSON `null`. */
-expect fun JsonElement.getOrNull(key: String): JsonElement?
+/** The node of this JSON text, e.g. `parseJson(Path("item.json").readText())`. */
+expect fun parseJson(text: String): Node
 
-/** The element at the [index] of this JSON array, failing when absent, naming its size. */
-expect operator fun JsonElement.get(index: Int): JsonElement
-
-/** The keys of this JSON object. */
-expect val JsonElement.keys: Set<String>
-
-/** The elements of this JSON array. */
-expect val JsonElement.list: List<JsonElement>
-
-/** The content of this JSON string, or of a number or boolean, as written. */
-expect val JsonElement.string: String
-expect val JsonElement.int: Int
-expect val JsonElement.long: Long
-expect val JsonElement.double: Double
-/** This JSON boolean, also `1` or `0`, as some APIs encode booleans, e.g. `is_canonical` of Ensembl. */
-expect val JsonElement.boolean: Boolean
-
-/*
- * The same values, `null` for JSON `null`, or for JSON of another kind, e.g. an object, or text not being a number,
- * e.g. `transcript.getOrNull("phase")?.intOrNull ?: 0`.
- */
-expect val JsonElement.contentOrNull: String?
-expect val JsonElement.intOrNull: Int?
-expect val JsonElement.longOrNull: Long?
-expect val JsonElement.doubleOrNull: Double?
-expect val JsonElement.booleanOrNull: Boolean?
+/** The nodes of these JSON Lines, e.g. of a log, skipping blank lines, failing on a malformed one, naming its number. */
+expect fun parseJsonLines(text: String): List<Node>

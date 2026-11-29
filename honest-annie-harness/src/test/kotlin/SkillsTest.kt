@@ -32,7 +32,7 @@ class SkillsTest {
         val names = annieSkills.map { it.name }
 
         // then
-        assert(names == listOf("harness", "http", "metacognition", "python"))
+        assert(names == listOf("harness", "http", "json", "metacognition", "python"))
         assert(annieSkills.all { it.description.isNotBlank() && it.document.startsWith("# The ${it.name} skill\n") })
     }
 
@@ -43,6 +43,44 @@ class SkillsTest {
 
         // then
         assert(skill == Skill(name = "browser", description = "Browsing: the web, by sessions", document = "# The browser skill\n\nIt browses."))
+    }
+
+    @Test
+    fun `should parse the skills a skill uses from its front matter`() {
+        // when
+        val skill = skillOf("---\nname: browser\ndescription: Browsing\nuses: json, http\n---\n# The browser skill\n")
+
+        // then
+        assert(skill.uses == listOf("json", "http"))
+    }
+
+    @Test
+    fun `should use the skills a skill uses before it`() {
+        // given
+        val skills = listOf(
+            Skill("browser", "Browsing.", "", uses = listOf("http")),
+            Skill("http", "Requests.", "", uses = listOf("json")),
+            Skill("json", "JSON.", "")
+        )
+
+        // when
+        val used = skills.using(listOf("browser", "json"))
+
+        // then
+        assert(used == listOf("json", "http", "browser"))
+    }
+
+    @Test
+    fun `should describe each skill only by when to use it, telling how in its document`() {
+        // when
+        val [json, http] = skill("json") to skill("http")
+
+        // then
+        // a description telling how to do the work gives the cognizer a reason never to use the skill
+        assert(annieSkills.all { it.description.startsWith("When ") })
+        assert("@file:DependsOn" !in json.description && "@file:DependsOn" in json.document)
+        // http also downloads XML, HTML or PDF, so it uses no json, a cognizer using both when it needs both
+        assert(http.uses.isEmpty())
     }
 
     @Test
@@ -92,16 +130,16 @@ class SkillsTest {
     }
 
     @Test
-    fun `should show the functions navigating JSON in the http skill only`() {
+    fun `should show the functions navigating JSON in the json skill only`() {
         // when
-        val http = skill("http").document
+        val json = skill("json").document
         val others = listOf("claude-opus-5-5", "claude-fable-5-2", "deepseek-v4_1-flash", "kimi-k3").map { constitution(model = it) } +
-                annieSkills.filter { it.name != "http" }.map { it.document }
+                annieSkills.filter { it.name != "json" }.map { it.document }
 
         // then
-        assert("operator fun JsonElement.get(key: String): JsonElement" in http && "{{json}}" !in http)
+        assert("interface Node {" in json && "fun parseJson(text: String): Node" in json && "{{json}}" !in json)
         // every line of them costs the context of a cognizer which never uses the skill
-        assert(others.none { "JsonElement.get(key: String)" in it })
+        assert(others.none { "interface Node" in it })
     }
 
     @Test

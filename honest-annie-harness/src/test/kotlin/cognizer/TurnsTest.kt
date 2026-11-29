@@ -108,6 +108,34 @@ class TurnsTest {
     }
 
     @Test
+    fun `should perceive documents of skills leading the task apart before its heading as a shared prefix`() {
+        // given
+        val cogitation = Cogitation(
+            constitution = Constitution("", "test-model"),
+            enunciations = listOf(Enunciation(
+                actant = Actant.INVOKER,
+                initiated = initiated,
+                phenomena = listOf(
+                    testContents.skill("http", "# The http skill"),
+                    testContents.skill("json", "# The json skill"),
+                    text("judge")
+                )
+            )),
+            depth = 1
+        )
+
+        // when
+        val turns = cogitation.toTurns(testContents, intent = { it.script }, monologue = { null }, text = { it })
+
+        // then
+        assert((turns.single() as Turn.User).parts == listOf(
+            Perceived.Text("<annie:cogitation depth=\"1\"/>\n<annie:skill name=\"http\"/>\n# The http skill", shared = true),
+            Perceived.Text("<annie:skill name=\"json\"/>\n# The json skill", shared = true),
+            Perceived.Text("<annie:actant type=\"invoker\" name=\"invoker\" initiated=\"2026-10-24T10:15:30Z\"/>\njudge")
+        ))
+    }
+
+    @Test
     fun `should perceive impediment of a tool call it could not execute only as the response of the computer`() {
         // given
         val inference = Inference(model = "m", provider = "p", tokens = emptyMap())

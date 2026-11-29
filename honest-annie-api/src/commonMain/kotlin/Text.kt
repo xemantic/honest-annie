@@ -38,15 +38,18 @@ const val TQ: String = "\"\"\""
 operator fun <T : Appendable> T.invoke(block: T.() -> Unit): T = apply(block)
 
 /**
- * Appends this text, `null` as `"null"`, to the appendable in scope,
- * e.g. within `buildString { }`, or the scope opened by [invoke],
- * so that `+"$name\n"` stands for `appendLine(name)`,
- * appending also whatever is joined to it with `+`, e.g. `+"exons: " + exons.size + "\n"`, see [Appending].
+ * Use:
+ * ```kotlin
+ * buildString {
+ *     +"$name\n"
+ * }
+ * ```
+ * Instead of `appendLine(name)`
  */
 context(appendable: Appendable)
-expect operator fun CharSequence?.unaryPlus(): Appending
+operator fun CharSequence?.unaryPlus(): Appendable = appendable.append(this ?: "null")
 
-/** Appends to the appendable what is joined with `+` after [unaryPlus], as its text, `null` as `"null"`. */
-interface Appending {
-    operator fun plus(value: Any?): Appending
-}
+/** Appends the [value] as its text, `null` as `"null"`, after [unaryPlus], e.g. `+"$name: " + length`. */
+context(_: Appendable)
+operator fun Appendable.plus(value: Any?): Appendable = this.append(value.toString())
+

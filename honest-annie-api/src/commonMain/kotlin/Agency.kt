@@ -61,7 +61,7 @@ interface Agency {
      * @param repl the name of the REPL of its computer to run in, sharing its declarations, "default" on a new [computer], unless another one is named
      * @param independent whether it perceives itself as a root, unable to reach the current cogitation, still sharing the computer and the REPL, unless a new [computer] isolates it
      * @param skills granted to the child
-     * @param use skills it uses upfront, perceiving their documents after the [prompt]
+     * @param use skills it uses upfront, perceiving their documents before the [prompt]
      */
     suspend fun invoke(
         prompt: String,

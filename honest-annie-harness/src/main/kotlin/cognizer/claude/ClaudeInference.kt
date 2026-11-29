@@ -152,38 +152,46 @@ class ClaudeInference(
                 putAdditionalHeader("anthropic-beta", "thinking-display-updates-2026-08-18")
             }
         }
-        .messages(
-            cogitation
-                .toTurns(
-                    contents = contents,
-                    intent = { intent ->
-                        ContentBlockParam.ofToolUse(ToolUseBlockParam.builder()
-                            .id(intent.id)
-                            .name(IntentTool.NAME)
-                            .input(ToolUseBlockParam.Input.builder()
-                                .putAllAdditionalProperties(IntentTool.input(intent).mapValues { JsonValue.from(it.value) })
-                                .build())
-                            .build())
-                    },
-                    monologue = { it.toBlock(inferring(cogitation).second) },
-                    text = { text ->
-                        text.takeIf { it.isNotBlank() }?.let {
-                            ContentBlockParam.ofText(TextBlockParam.builder().text(it).build())
-                        }
-                    }
-                )
-                .map { turn ->
-                    when (turn) {
-                        // text only as a string, as before images were perceived, so that the cached prefix stays the same
-                        is Turn.User -> turn.parts.singleOrNull().let { part ->
-                            if (part is Perceived.Text) MessageParam.ofUser(part.text)
-                            else MessageParam.ofUserOfContentBlockParams(turn.parts.map { it.toBlock() })
-                        }
-                        is Turn.Assistant -> MessageParam.ofAssistantOfContentBlockParams(turn.parts)
-                    }
-                }
-        )
+        .messages(messages(cogitation))
         .build()
+
+    /**
+     * The turns of the [cogitation] as messages, cached up to the last shared text, see [Perceived.Text.shared],
+     * besides the constitution and the whole cogitation, three of the four breakpoints a request may have.
+     */
+    private fun messages(cogitation: Cogitation): List<MessageParam> {
+        val turns = cogitation.toTurns(
+            contents = contents,
+            intent = { intent ->
+                ContentBlockParam.ofToolUse(ToolUseBlockParam.builder()
+                    .id(intent.id)
+                    .name(IntentTool.NAME)
+                    .input(ToolUseBlockParam.Input.builder()
+                        .putAllAdditionalProperties(IntentTool.input(intent).mapValues { JsonValue.from(it.value) })
+                        .build())
+                    .build())
+            },
+            monologue = { it.toBlock(inferring(cogitation).second) },
+            text = { text ->
+                text.takeIf { it.isNotBlank() }?.let {
+                    ContentBlockParam.ofText(TextBlockParam.builder().text(it).build())
+                }
+            }
+        )
+        val shared = turns.flatMap { (it as? Turn.User)?.parts.orEmpty() }.lastOrNull { it is Perceived.Text && it.shared }
+        return turns.map { turn ->
+            when (turn) {
+                // text only as a string, as before images were perceived, so that the cached prefix stays the same
+                is Turn.User -> turn.parts.singleOrNull().let { part ->
+                    if (part is Perceived.Text && !part.shared) MessageParam.ofUser(part.text)
+                    else MessageParam.ofUserOfContentBlockParams(turn.parts.map { part ->
+                        part.toBlock(cache = if (part === shared) CacheControlEphemeral.builder().ttl(cache).build() else null)
+                    })
+                }
+                is Turn.Assistant -> MessageParam.ofAssistantOfContentBlockParams(turn.parts)
+            }
+        }
+    }
 
     /** The monologue is replayed only to the model which produced it, others cannot verify it, in the exact form it had. */
     private fun Monologue.toBlock(modelId: String): ContentBlockParam? = when (val trace = monologues[id]) {
@@ -278,12 +286,14 @@ class ClaudeInference(
 
 }
 
-private fun Perceived.toBlock(): ContentBlockParam = when (this) {
+private fun Perceived.toBlock(cache: CacheControlEphemeral? = null): ContentBlockParam = when (this) {
     is Perceived.Result -> ContentBlockParam.ofToolResult(ToolResultBlockParam.builder()
         .toolUseId(intent)
         .contentOfBlocks(parts.map { it.toResultBlock() })
         .build())
-    is Perceived.Text -> ContentBlockParam.ofText(this.text)
+    is Perceived.Text -> if (cache == null) ContentBlockParam.ofText(text) else {
+        ContentBlockParam.ofText(TextBlockParam.builder().text(text).cacheControl(cache).build())
+    }
     is Perceived.Image -> ContentBlockParam.ofImage(ImageBlockParam.builder()
         .source(Base64ImageSource.builder()
             .data(base64)

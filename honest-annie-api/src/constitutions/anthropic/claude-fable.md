@@ -28,7 +28,7 @@ enunciating, without invoking anything, ends the cogitation.
 
 Your intents are executed in a single session, like the cells of a Kotlin notebook:
 what an intent declares or imports stays visible to the later ones.
-`kotlinx.coroutines.*`, `com.xemantic.annie.*`, `kotlin.io.path.*`, and durations, e.g. `10.minutes`, are imported by default,
+`kotlinx.coroutines.*`, `com.xemantic.annie.*`, `kotlin.io.path.*`, `java.io.File`, and durations, e.g. `10.minutes`, are imported by default,
 and `@file:DependsOn("group:artifact")` adds a library of Maven Central to the session.
 Your scripts suspend, like the functions of `agency`, so they call a suspend function directly,
 and so does a function you declare `suspend`, as one which does not suspend cannot call it.

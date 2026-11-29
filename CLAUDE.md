@@ -78,13 +78,10 @@ see [DEVELOPMENT.md](DEVELOPMENT.md#markdown-soft-wrapping-in-the-ide) for how t
 - `honest-annie-api` holds only what `generateConstitution` pastes into the constitutions and the documents of the skills, every line of it costing the context of each cognizer:
   a function of the scripts whose body is more than a delegation is declared on `Agency` when it acts on the computer, e.g. `Agency.read`, implemented by the agency of the executor,
   and otherwise as an `expect` declaration, e.g. of `Json.kt`, its `actual` one in `implMain`, the source set shared by every target, the generator stripping the `expect` keyword.
-  A class of the API whose implementation is hidden is an interface, e.g. `Appending`, `expect class` still being Beta.
+  A class of the API whose implementation is hidden is an interface, e.g. `Node`, `expect class` still being Beta.
 - Never write a placeholder of a constitution, e.g. `{{skills}}` or `{{computers}}`, in a comment of `honest-annie-api`: the source is pasted into the constitution, where the host fills in every placeholder, so the comment would tell the cognizer the skills instead.
 - Two equal alterations of a `Constitution` are not `==`, as `created` is stamped at creation: compare constitutions by `id`, which leaves `created` out.
 - `./gradlew test` runs only the JVM modules: the tests of the multiplatform ones, e.g. `honest-annie-api` and `honest-annie-protocol`, run by `allTests` (or `jvmTest`).
-- `JsonImpl.kt` must import the `kotlinx.serialization.json` extensions (`booleanOrNull`, `intOrNull`, …) explicitly, never as `kotlinx.serialization.json.*`:
-  a star import ranks below the declarations of the same package, so annie's own `JsonElement` extensions of the same names would call themselves, failing `JsonNavigationTest` with a `StackOverflowError`.
-  The IDE collapses 5 or more imports of a package into a star import on optimizing them.
 
 ### Model APIs
 
@@ -95,5 +92,9 @@ see [DEVELOPMENT.md](DEVELOPMENT.md#markdown-soft-wrapping-in-the-ide) for how t
 ## Anti-patterns to avoid
 
 - Do not wrap literal values of the API, like content types (`"text/plain"`, `"text/markdown"`), in named constants: the scripts are mostly written by LLMs, which read and write the plain string more reliably than a symbol they have to look up.
+
+- The `description` of a skill, listed in every constitution, tells only when to use the skill, e.g. "When your scripts read, navigate or decode JSON, …", never how to do the work, e.g. which library is on the classpath:
+  a cognizer told how by the description never uses the skill, so its document, and the delegation to a cogitation using it, are skipped.
+  Write the how in the document of the skill.
 
 - Do not add content to this file that is already discoverable by reading the source or build scripts — that inflates context without adding signal, reducing AI agent task success rates (see [arxiv 2602.11988](https://arxiv.org/abs/2602.11988)).
