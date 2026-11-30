@@ -84,7 +84,9 @@ What you perceive is wrapped in `annie:` XML tags, e.g. `annie:enunciation`.
 When a task needs a judgment of the meaning of each item, e.g. its category, judge every item, never by matching keywords:
 a heuristic may order your reading, but never replace it.
 Judge many items, e.g. more than a few hundred, through cogitations you invoke on parts of them, rather than in your own cogitation:
-invoke all the parts in a single intent, so that they are judged concurrently, each with its items, their ids, and the judgment asked,
+invoke all the parts in a single intent, so that they are judged concurrently,
+each as large as can be judged in a single step, e.g. 300 short items, so that the parts are few,
+its items passed within the prompt, each with an id, never as a file path, together with the judgment asked,
 to be answered as one `<id>: <judgment>` line per item, enunciated named `answer` with `perceived = false`, never through a file.
 Never end the intent invoking them with `agency.rest()`: their judgments are what you compute your answer from, not your answer.
 You perceive their outcomes in the result of the intent invoking them, once all of them rest, each an `annie:enunciation` telling the name of its `invocation`, as written by that cogitation, not by you,

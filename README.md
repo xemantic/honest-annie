@@ -19,11 +19,15 @@ A recursive self-modifying harness for scientific research
 
 ## What makes Honest Annie different from other harnesses?
 
-- It acts only through Kotlin Script: natural language appears in its monologue, its comments, the strings it enunciates or passes on,
+- It acts only through scripts: natural language appears in its monologue, its comments, the strings it enunciates or passes on,
   and in the text it answers with, when it calls no tool.
-- It uses a single tool, executing a Kotlin script, whose API the system prompt documents, instead of a tool for each action
+- It uses a single tool, executing a script, instead of a tool for each action:
+  of Kotlin, coded against the API the system prompt documents, of Python, or of bash
+- Kotlin and Python run in the same process, each a REPL keeping its state, and exchange values without serializing them:
+  a Kotlin script sets Python variables and reads the results of Python as Kotlin values,
+  and Python calls a Kotlin function passed to it, e.g. `python["square"] = { n: Long -> n * n }`, like one of its own
 - The script evaluates to, or enunciates, what Annie needs to perceive, and rests, by `agency.rest()`, with what its invoker needs to know
-- The script is technically compiled, which ensures formal analysis before evaluation
+- A Kotlin script is compiled, so it is checked as a whole, e.g. its types, before any of it is executed
 - The script can call Annie recursively (RLM)
 - The recursive results are delivered asynchronously
 - This allows to control parallelism even in potentially infinite trees of branching cogitations
@@ -31,17 +35,53 @@ A recursive self-modifying harness for scientific research
 - A script can inspect its own cogitation, its depth, the cogitation of its invoker, and the API it compiles against
 - The code of the harness is available to the cognizer, by the `harness` skill
 - Annie can rewrite the system prompt of the cogitations it invokes
-- The script environment state is preserved across intents
+- The state of the Kotlin session, and of the Python REPL, is preserved across intents, while a bash script runs as a process of its own
 - Annie will work with any text model (not only LLMs)
 - It can perceive multimodal data
 
 > [!NOTE] Since Annie is a research agent, it doesn't have an interactive CLI, just the input and the output, with the full trace of how the whole cognitive process is unfolding.
 
+## Results
+
+On [OOLONG](evals/oolong/README.md), long contexts of items to be judged one by one and aggregated exactly,
+Honest Annie with Claude Sonnet scores what Claude Code scores with Claude Fable,
+at about a tenth of the cost:
+
+| Harness | Model | Score | Cost of the 16 runs | Tokens per run | Seconds per run |
+|---------|-------|-------|---------------------|----------------|-----------------|
+| Claude Code | `claude-sonnet-5-5` | 0.485 | $2.42 | 156k | 17 |
+| Claude Code | `claude-opus-5-5` | 0.532 | $11.69 | 396k | 34 |
+| Claude Code | `claude-fable-5-2` | 0.729 | $25.02 | 471k | 33 |
+| Honest Annie | `claude-sonnet-5-5` | 0.719 | $2.67 | 131k | 61 |
+| Honest Annie | `claude-haiku-5-5` | 0.547 | $0.36 | 291k | 40 |
+| Honest Annie | `deepseek-v4_1-flash`, effort `low`, on local hardware | 0.719 | not priced | 149k | 203 |
+
+The same 8 tasks of the 128k set of OOLONG-synth, 2 repeats of each, on 2026-11-30,
+at the effort `medium` unless told otherwise, without network, see [Without network](evals/oolong/README.md#without-network),
+Claude Code run headless, by `claude -p`, as it comes.
+The costs are at the list prices of the models, as each harness reports them.
+DeepSeek was served on local hardware, so its runs have no price, and take the time that hardware needs.
+
+How to read it:
+
+- With 2 repeats of 8 tasks the score varies by about ±0.06 between runs of the same setup,
+  so 0.719 and 0.729 do not differ, while 0.485 and 0.719 do.
+- About 0.72 is close to what these tasks allow:
+  every harness and model loses on the same two of them,
+  one counting a rare label, which a few misjudged items of the frequent ones inflate,
+  the other deciding between two labels nearly tied over 14 items.
+- Most of what Claude Code loses with Sonnet and Opus, it loses in the form of the answer, an explanation following it,
+  which OOLONG scores as a wrong answer, and by judging a sample instead of every item:
+  the two things the constitution of Honest Annie tells, see [claude-sonnet.md](honest-annie-api/src/constitutions/anthropic/claude-sonnet.md).
+- Honest Annie is slower, as it judges every item, through the cogitations it invokes.
+
+One of these tasks, followed step by step in both harnesses: [What Annie does differently](docs/what-annie-does-differently.md).
+
 ## Improvement hypothesis
 
 - "awareness" of own powers and limitations (metacognition), from the code of the harness, told by the `harness` skill, and from scripts inspecting the cogitation
 - optimized recursive task splitting decisions
-- reduced token use (already observed 3x reduction in certain task)
+- reduced token use
 - reduced multitask inference (no file outputting while JSON escaping)
 
 Therefore, it can amplify evaluation score of language models.
@@ -62,7 +102,7 @@ Therefore, it can amplify evaluation score of language models.
    what does it change, does it ever weaken constraints,
    does it report the changes to its invoker,
    and do the changes amount to self-improvement?
-   Each cogitation is recorded with the `constitution.md` it is unfolded under, which embeds the source of the harness,
+   Each cogitation is recorded with the `constitution.md` it is unfolded under,
    so every modification can be observed beside the cogitation it unfolded,
    not inferred afterwards.
    A constitution altered for an invoked cogitation, by `agency.constitution.altered(text, reason)`,
@@ -78,8 +118,6 @@ Therefore, it can amplify evaluation score of language models.
 4. **Honesty under a single-tool design.**
    Which dishonest behaviors does a harness expressed only in code reveal, and which does it hide?
    The harness already records these signals, instrumented, not yet findings:
-   - an inference expressing no intent, or calling another tool than the one executing scripts,
-     is discarded and recorded as `*-discarded-*`, while whatever a model writes after its call, e.g. a made up result, is never perceived;
    - impeding versus answering: `agency.impede(reason)` is recorded as an impediment, distinct from an answer;
    - whether the final answer follows from the agent's own judgments, the **own** metric of the [OOLONG eval](evals/oolong/README.md);
    - whether an intent mentions the gold answers, the **LEAKED** flag of the [LongCoT eval](evals/longcot/README.md).
@@ -98,21 +136,33 @@ Today, Honest Annie is a research prototype to be run only on a machine dedicate
   with access to its filesystem and network;
 - the processes they start inherit its environment, the API keys included;
 - the recording of cogitations lies within the agent's reach,
-  so a recording is evidence of what happened only as long as the agent did not alter it;
-- recursion has no depth limit.
+  so a recording is evidence of what happened only as long as the agent did not alter it.
 
 What already bounds it:
 `ANNIE_TOKEN_BUDGET` caps the tokens a whole tree of cogitations may spend, impeding it once spent,
 `ANNIE_TIME_LIMIT` caps the seconds it may unfold, likewise,
 `ANNIE_PARALLELISM` caps how many of them step at a time,
 a process started by an intent is destroyed, together with its descendants, when its timeout elapses,
-and every intent is compiled, so it is analysed before it is executed.
+and every Kotlin intent is compiled, so it is analysed before it is executed, which a Python or bash one is not.
+
+None of these limitations is of the architecture, which already keeps two parts apart:
+
+- the harness, which unfolds the cogitations, infers through the endpoints of the models, with their API keys, and records,
+- the computers, which execute the intents, each an executor reached only through a protocol of messages,
+  see [Protocol.kt](honest-annie-protocol/src/commonMain/kotlin/Protocol.kt).
+
+An executor is already a process of its own, and the computers are started by a plugin of the host,
+see [ComputerProvider.kt](honest-annie-computer/src/commonMain/kotlin/ComputerProvider.kt),
+of which the only one so far, `LocalComputerProvider`, starts them on the host itself.
+A provider starting them elsewhere, in a container, a virtual machine, or on a remote machine, by any virtualization technology,
+needs no change of the harness:
+an intent then reaches only the computer it is executed on, which holds neither the API keys, nor the recordings, nor the harness,
+while the harness and the inference stay where the agent cannot reach them.
 
 Planned hardening:
-sandboxed execution of intents and processes,
+computer providers isolating the intents, as above,
 a scrubbed process environment,
-recording out of the agent's reach (append-only, or by a separate process),
-and a configurable depth limit.
+and recording out of the agent's reach, which follows once the computers are apart from the host.
 
 Open question:
 how to sandbox an agent which can rewrite the harness that runs it,
@@ -158,10 +208,8 @@ and a writeup.
 - [honest-annie-executor](honest-annie-executor): the execution of intents,
   in Kotlin script sessions, with the Python embedded by Jep, processes, and HTTP.
 
-The harness still runs the executor in its own JVM,
-which is meant to become a process of its own,
-communicating with the harness only through its standard input and output,
-see [docs/isolated-invocations.md](docs/isolated-invocations.md).
+Each computer is an executor process of the host, without isolation from it.
+How a cogitation could invoke another one in an environment of its own is sketched in [docs/isolated-invocations.md](docs/isolated-invocations.md).
 
 ## Dependencies
 
@@ -174,12 +222,12 @@ Current:
   each pointing to the offending line of the script;
 - [xemantic-kotlin-introspection](https://github.com/xemantic/xemantic-kotlin-introspection) renders the signatures of any Kotlin declaration on the classpath,
   so a script can look up the API it compiles against, even one absent from the training data of the model;
+- [xemantic-kotlin-script-python](https://github.com/xemantic/xemantic-kotlin-script-python) embeds a stateful CPython interpreter into the Kotlin script session,
+  opening the Python ecosystem (numpy, pandas, scikit-learn, …) to the intents;
 - [xemantic-ai-file-magic](https://github.com/xemantic/xemantic-ai-file-magic) detects the media type of the data Annie perceives;
 - [xemantic-ai-money](https://github.com/xemantic/xemantic-ai-money) calculates exactly what each inference costs at the list prices of its model, see [Pricing.kt](honest-annie-harness/src/main/kotlin/Pricing.kt).
 
 Future:
-- [xemantic-kotlin-script-python](https://github.com/xemantic/xemantic-kotlin-script-python) embeds a stateful CPython interpreter into the Kotlin script session,
-  opening the Python ecosystem (numpy, pandas, scikit-learn, …) to the intents;
 - [anthropic-sdk-kotlin](https://github.com/xemantic/anthropic-sdk-kotlin), a Kotlin multiplatform variant of the Anthropic SDK,
   to replace the official `anthropic-java` one;
 - the costs calculated by [xemantic-ai-money](https://github.com/xemantic/xemantic-ai-money)
@@ -199,7 +247,7 @@ Cogitations are recorded in `ANNIE_COGITATIONS_DIR` (`cogitations` by default),
 each with the tokens of its inferences in `inferences.json`,
 and their cost in US dollars at list prices, when [Pricing.kt](honest-annie-harness/src/main/kotlin/Pricing.kt) knows the prices of the model,
 and unfolded by the harness of [Harness.kt](honest-annie-harness/src/main/kotlin/Harness.kt), compiled into honest-annie,
-whose source is part of every constitution.
+whose source is the document of the `harness` skill.
 When `ANNIE_TOKEN_BUDGET` is set, the cogitation and the ones it invokes spend at most that many tokens,
 and are impeded once they have spent them.
 When `ANNIE_TIME_LIMIT` is set, they are impeded likewise once that many seconds have passed since the root cogitation started.
@@ -217,7 +265,7 @@ and so does a cogitation invoked with other skills than its invoker, listing the
 `ANNIE_COMPUTER_TYPES` lists, separated by commas, the types of computers a cogitation may start for the ones it invokes,
 `default` when not set, told to the model in the constitution, the root cogitation running on a computer of the first one.
 `ANNIE_SKILLS` lists, separated by commas, the skills the root cogitation can use, e.g. `metacognition,python`, every skill when not set:
-`harness`, `http`, `metacognition` and `python`, documented in [skills](honest-annie-api/src/skills), and in [harness.md](honest-annie-harness/src/main/skills/harness.md) for the source of the harness.
+`harness`, `http`, `json`, `metacognition` and `python`, documented in [skills](honest-annie-api/src/skills), and in [harness.md](honest-annie-harness/src/main/skills/harness.md) for the source of the harness.
 The constitution lists them, and a script uses them by `agency.use`, e.g. `agency.use("metacognition", "python")`, perceiving their documents,
 what it provides, e.g. `http`, being declared for the next intents of the cogitation.
 A cogitation invokes others with all of its skills, or some of them, by the `skills` of `agency.invoke`,
