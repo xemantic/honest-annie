@@ -119,10 +119,7 @@ class SessionScriptExecutor(
         val contents = InMemoryContents()
         val executed = when (intent.language) {
             Phenomenon.Intent.Language.KOTLIN -> kotlin(intent.script, intent.timeout, metacognition, usedSkills, skills, constitution, repl, contents)
-            Phenomenon.Intent.Language.PYTHON -> ExecutedIntent(
-                if ("python" !in usedSkills) listOf(Phenomenon.Impediment(notUsed("python")))
-                else python(intent.script, intent.timeout, contents)
-            )
+            Phenomenon.Intent.Language.PYTHON -> ExecutedIntent(python(intent.script, intent.timeout, contents))
             Phenomenon.Intent.Language.BASH -> ExecutedIntent(bash(intent.script, intent.timeout ?: 1.minutes, contents))
         }
         return executed.copy(contents = contents.of(executed.result + executed.output))

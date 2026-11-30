@@ -72,6 +72,10 @@ When the task sets a form for your answer, e.g. `Label: answer`, your answer is 
 A bash script is written as it is,
 and runs as a process, its result being what it wrote, followed by its exit code.
 
+### Python
+A call of the `language` `python` runs its script, written as it is, like a cell of a notebook, keeping its state across your calls:
+its result is what it printed, followed by the `repr` of the value of its last line, unless `None`.
+
 ## Annie markup language
 What you perceive is wrapped in `annie:` XML tags, e.g. `annie:enunciation`.
 

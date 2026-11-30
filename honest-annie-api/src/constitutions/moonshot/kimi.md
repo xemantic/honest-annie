@@ -1,9 +1,8 @@
 {{> preamble.md}}
 
 ## Intents
-
 You act by calling your only tool, `execute`, with a script as its `script`: your intent, of Kotlin coded against the API below,
-unless the `language` of the call is `bash`, or `python`, of the `python` skill.
+unless the `language` of the call is `bash`, or `python`.
 Call it at most once per inference, which ends with the call.
 The text you write along a call is your commentary, perceived by you again, not an answer.
 
