@@ -814,16 +814,30 @@ class ScriptExecutorTest {
     }
 
     @Test
-    fun `should refuse a Python script to a cogitation which did not load python`() = runTest(timeout = 5.minutes) {
+    fun `should execute a Python script of a cogitation which did not use python keeping its state`() = runTest(timeout = 5.minutes) {
+        // given
+        executor.execute(Phenomenon.Intent(language = Phenomenon.Intent.Language.PYTHON, script = "factor = 6"), TestMetacognition())
+
         // when
         val result = executor.execute(
-            Phenomenon.Intent(language = Phenomenon.Intent.Language.PYTHON, script = "6 * 7"),
+            Phenomenon.Intent(language = Phenomenon.Intent.Language.PYTHON, script = "factor * 7"),
             TestMetacognition()
         ).result
 
         // then
-        val reason = (result.single() as Phenomenon.Impediment).reason
-        assert("The skill python is not used by this cogitation" in reason && "agency.use(\"python\")" in reason)
+        assert(result == listOf(text("42", "text/plain")))
+    }
+
+    @Test
+    fun `should refuse python of Kotlin script to a cogitation which did not use python after its Python script`() = runTest(timeout = 5.minutes) {
+        // given
+        executor.execute(Phenomenon.Intent(language = Phenomenon.Intent.Language.PYTHON, script = "factor = 6"), TestMetacognition())
+
+        // when
+        val result = executor.execute("python(\"factor * 7\")", TestMetacognition()).result
+
+        // then
+        assert(result.single() is Phenomenon.Impediment)
     }
 
     @Test

@@ -41,7 +41,7 @@ import com.xemantic.annie.text
 // cogitation, invoking new cogitations, enunciating its output, using skills, acting on the computer and resolving the Kotlin API.
 // What a skill provides, e.g. `http`, is provided too, once the cogitation used the skill, see `Cogitation.usedSkills`,
 // a skill it can use, see `Cogitation.skills`, the result of the intent using it ending with the document of the skill, see `Phenomenon.Skill`.
-// An intent of the `language` python is executed by the Python of the `python` skill, once used, and one of bash as a process,
+// An intent of the `language` python is executed by the Python of the REPL, which the `python` skill provides to the Kotlin scripts, and one of bash as a process,
 // neither of them through `agency`, their result being what they printed, and the value of the last line of Python,
 // or the exit code of bash. The `timeout` of an intent cancels its script.
 //

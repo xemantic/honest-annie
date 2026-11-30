@@ -56,7 +56,8 @@ interface ScriptExecutor : AutoCloseable {
      * the [constitution] and the [repl] of its cogitation provided as `agency.constitution` and `agency.repl`, failing when `null`,
      * and given what the [usedSkills] of its cogitation provide, e.g. the [metacognition] of the current step of the harness as `metacognition`,
      * declared to the session once a cogitation used them, and refused to the scripts of a cogitation which did not, e.g. sharing the session.
-     * A Python script is executed by the Python of the `python` skill, refused when not used,
+     * A Python script is executed by the Python of the intents, whether its cogitation uses the `python` skill or not,
+     * the skill only providing that Python to the Kotlin scripts, as `python`,
      * and a bash script as a process, neither acting through the agency, so that its result is all of it.
      *
      * @return the [ExecutedIntent.result]: the report of the edits, if any, as a [Phenomenon.Text] telling where each one was applied,

@@ -80,8 +80,8 @@ class ConstitutionTest {
         assert(loaded != defaultConstitution)
         assert(loaded != constitution(model = "deepseek-v4_1-flash"))
         assert(loaded.startsWith("# The constitution of honest-annie\n## Identity\n"))
-        assert("\n## Steps\n" in loaded)
-        assert("\n## Changing files\n" in loaded)
+        assert("\n### Your first intent\n" in loaded)
+        assert("\n### Python\n" in loaded)
         assert("interface Agency" in loaded)
         assert("{{api}}" !in loaded)
         // the skills are documented by their documents, listed by the host for each cogitation
@@ -89,7 +89,7 @@ class ConstitutionTest {
         // the building of texts is appended to the agency, without a package of its own
         assert("const val TQ" in loaded && "package com.xemantic.annie\n\n/**\n * Triple quotes" !in loaded)
         // the source of the harness, compiled into honest-annie, is the document of the harness skill, not part of the constitution
-        assert("internal suspend fun unfold(" !in loaded && "{{harness}}" !in loaded && "\n## Harness\n" !in loaded && "\n## Your answer\n\n" in loaded)
+        assert("internal suspend fun unfold(" !in loaded && "{{harness}}" !in loaded && "\n## Harness\n" !in loaded)
     }
 
     @Test
