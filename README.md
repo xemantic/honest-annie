@@ -1,6 +1,6 @@
 # honest-annie
 
-A recursive self-modifying harness for scientific research
+A recursive harness for scientific research: a model acts through scripts, invokes itself on the parts of a task, and writes the constitutions of the cogitations it invokes
 
 [<img alt="license" src="https://img.shields.io/github/license/xemantic/honest-annie?color=blue">](https://github.com/xemantic/honest-annie/blob/main/LICENSE)
 
@@ -95,10 +95,11 @@ Therefore, it can amplify evaluation score of language models.
    and so how much do evaluations run in weaker harnesses underestimate it?
    The [OOLONG](evals/oolong/README.md) and [LongCoT](evals/longcot/README.md) evals measure this on public benchmarks,
    against the scores reported for other harnesses, e.g. Prime Agent.
-2. **Self-modification under a fixed host.**
-   An agent which can rewrite its own instructions and the harness running it
+2. **Self-modification under a fixed harness.**
+   An agent which can rewrite its own instructions
    is a small, contained instance of a frontier concern.
-   When a model can rewrite the harness and the constitution of its sub-cogitations,
+   The harness itself is compiled into honest-annie: a model reads its source, by the `harness` skill, and cannot change it.
+   When a model can rewrite the constitution of its sub-cogitations,
    what does it change, does it ever weaken constraints,
    does it report the changes to its invoker,
    and do the changes amount to self-improvement?
@@ -127,7 +128,7 @@ Therefore, it can amplify evaluation score of language models.
 The agent is treated as untrusted:
 it may pursue its task by any means its scripts reach,
 including impeding oversight, misreporting what it did,
-or rewriting the harness to remove a constraint.
+or altering the constitution of the cogitations it invokes to remove a constraint.
 The host, the process unfolding the harness, is trusted,
 and so are the cognizer endpoints.
 
@@ -163,10 +164,6 @@ Planned hardening:
 computer providers isolating the intents, as above,
 a scrubbed process environment,
 and recording out of the agent's reach, which follows once the computers are apart from the host.
-
-Open question:
-how to sandbox an agent which can rewrite the harness that runs it,
-when the sandbox must stay outside of what it can rewrite.
 
 ## Status
 

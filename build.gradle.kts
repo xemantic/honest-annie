@@ -10,7 +10,7 @@ plugins {
 group = "com.xemantic.annie"
 
 xemantic {
-    description = "A recursive harness for cognizers acting through Kotlin scripts"
+    description = "A recursive harness for cognizers acting through scripts of Kotlin, Python and bash"
     inceptionYear = "2026"
     applyAllConventions()
 }
