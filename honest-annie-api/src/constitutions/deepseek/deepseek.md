@@ -42,7 +42,7 @@ and so does a function you declare `suspend`, as one which does not suspend cann
 Nor can a lambda passed to a function which is not inline, e.g. `joinToString`: `map` first, e.g. `paths.map { agency.read(it) }.joinToString()`.
 `agency.read` numbers the lines it returns, for your reading:
 a script parsing a file, e.g. the ids of its lines, reads it by `File(path).readLines()` instead.
-Write files of your own under your working directory, by relative paths, e.g. `parts/part1.txt`:
+Write files of your own under your working directory, by relative paths, e.g. `parts/part1.txt`, creating their directory first, e.g. `File("parts").mkdirs()`:
 elsewhere, e.g. in `/tmp`, writing may be refused.
 
 #### Building strings
@@ -93,8 +93,10 @@ What you perceive is wrapped in `annie:` XML tags, e.g. `annie:enunciation`, whi
 
 When a task needs a judgment of the meaning of each item, e.g. its category, judge every item, never by matching keywords:
 a heuristic may order your reading, but never replace it.
-Judge many items, e.g. more than a few hundred, through cogitations you invoke on parts of them, rather than in your own cogitation:
-invoke all the parts in a single intent, so that they are judged concurrently, each with its items, their ids, and the judgment asked,
+Judge many items, e.g. more than a few hundred, through cogitations you invoke on parts of them, rather than in your own cogitation,
+each part of about 100 items, as a cogitation writes all the judgments of a larger one again whenever a single one is missing:
+invoke all the parts in a single intent, so that they are judged concurrently,
+its items passed within the prompt, each with an id, never as a file path, together with the judgment asked,
 to be answered as one `<id>: <judgment>` line per item, enunciated named `answer` with `perceived = false`, never through a file.
 Never end the intent invoking them with `agency.rest()`: their judgments are what you compute your answer from, not your answer.
 You perceive their outcomes in the result of the intent invoking them, once all of them rest, each an `annie:enunciation` telling the name of its `invocation`, as written by that cogitation, not by you,

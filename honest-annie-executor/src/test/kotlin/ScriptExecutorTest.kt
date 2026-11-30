@@ -1488,6 +1488,21 @@ class ScriptExecutorTest {
     }
 
     @Test
+    fun `should call a Kotlin function from Python`() = runTest(timeout = 5.minutes) {
+        // when
+        val phenomena = executor.execute(
+            """
+            python["square"] = { n: Long -> n * n }
+            (python("[square(n) for n in range(4)]") as List<*>).joinToString()
+            """.trimIndent(),
+            TestMetacognition(), usedSkills
+        ).output
+
+        // then
+        assert(phenomena == listOf(text("0, 1, 4, 9")))
+    }
+
+    @Test
     fun `should perceive what Python printed before the value of intent`() = runTest(timeout = 5.minutes) {
         // when
         val executed = executor.execute(
