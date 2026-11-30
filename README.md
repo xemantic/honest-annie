@@ -57,25 +57,42 @@ at about a tenth of the cost:
 | Honest Annie | `claude-sonnet-5-5` | 0.719 | $2.67 | 131k | 61 |
 | Honest Annie | `claude-haiku-5-5` | 0.547 | $0.36 | 291k | 40 |
 | Honest Annie | `deepseek-v4_1-flash`, effort `low`, on local hardware | 0.719 | not priced | 149k | 203 |
+| Prime Agent 0.10.5 | `deepseek-v4_1-flash`, effort `low`, on local hardware | 0.781 | not priced | 1,408k | 147 |
 
 The same 8 tasks of the 128k set of OOLONG-synth, 2 repeats of each, on 2026-11-30,
 at the effort `medium` unless told otherwise, without network, see [Without network](evals/oolong/README.md#without-network),
 Claude Code run headless, by `claude -p`, as it comes.
 The costs are at the list prices of the models, as each harness reports them.
 DeepSeek was served on local hardware, so its runs have no price, and take the time that hardware needs.
+[Prime Agent](evals/oolong/README.md#prime-agent-on-the-same-tasks) ran one task at a time, its subagents unbounded,
+as four tasks at once overflowed the 4 concurrent requests of the endpoint, Honest Annie four tasks at a time,
+so their seconds do not compare.
 
 How to read it:
 
 - With 2 repeats of 8 tasks the score varies by about ±0.06 between runs of the same setup,
   so 0.719 and 0.729 do not differ, while 0.485 and 0.719 do.
 - About 0.72 is close to what these tasks allow:
-  every harness and model loses on the same two of them,
+  the harnesses and models lose on the same two of them,
   one counting a rare label, which a few misjudged items of the frequent ones inflate,
-  the other deciding between two labels nearly tied over 14 items.
+  the other deciding between two labels nearly tied over 14 items,
+  which only Prime Agent answered right, in some of its runs, see below.
 - Most of what Claude Code loses with Sonnet and Opus, it loses in the form of the answer, an explanation following it,
   which OOLONG scores as a wrong answer, and by judging a sample instead of every item:
   the two things the constitution of Honest Annie tells, see [claude-sonnet.md](honest-annie-api/src/constitutions/anthropic/claude-sonnet.md).
 - Honest Annie is slower, as it judges every item, through the cogitations it invokes.
+- With the same model, DeepSeek, Prime Agent and Honest Annie are equally accurate, 0.781 and 0.719 being within the variation,
+  while Prime Agent takes about 9 times the tokens, 22.5M against 2.4M for the 16 runs:
+  - The difference is one task, `formality`, deciding between two labels nearly tied over 14 items,
+    which the model judges itself in both harnesses, the same way:
+    Prime Agent answered it right in 2 of its 4 valid runs, once by two errors cancelling out, Honest Annie in none of 8.
+  - Both overcount the rare label of `agnews` alike, 156 and 158 against 153 and 144, of 127,
+    labeling 95% of the items as the dataset does, and adding the same kind of stories it files elsewhere.
+    Prime Agent spent 8.6M and 1.8M tokens on it.
+  - Both answer 17 instead of 16 on `imdb`, and both are right on the other four tasks,
+    but for one run of Prime Agent, which counted right and left the `Answer:` line out of its last message.
+  - The tokens of Prime Agent are in the tasks judging every item, 1.8M to 8.6M each,
+    its small tasks taking 30k to 150k, like the ones of Honest Annie, whose runs are bounded by a budget of 3M.
 
 One of these tasks, followed step by step in both harnesses: [What Annie does differently](docs/what-annie-does-differently.md).
 
