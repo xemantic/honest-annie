@@ -28,7 +28,6 @@ import com.xemantic.annie.Phenomenon
 import com.xemantic.annie.ScriptExecutor
 import com.xemantic.annie.id
 import com.xemantic.annie.keepAll
-import com.xemantic.annie.ref
 import com.xemantic.annie.skill
 import com.xemantic.annie.text
 // The harness: unfolds the cogitation by a single inference of the cognizer, executing the intent it expresses.
@@ -47,19 +46,25 @@ import com.xemantic.annie.text
 // or the exit code of bash. The `timeout` of an intent cancels its script.
 //
 // An inference expressing text, and no intent, answers with it: the text is the output of the cogitation, which rests.
-// What an intent enunciates through `agency` is the output of the cogitation too, enunciated by self after the intent,
-// perceived by its invoker, and by the cognizer too, if the cogitation is unfolded further.
+// A cogitation rests once its last enunciation rests it, see `Enunciation.rests`: the actant tells nothing of it,
+// as self also enunciates the prompt of an invoked cogitation, and the outcomes of the ones it invoked.
+// What an intent enunciates through `agency` is enunciated by self after the intent, perceived by the cognizer, as the cogitation is unfolded further,
+// unless the intent rests, see `Agency.rest`: then it is the output of the cogitation, perceived by its invoker instead, and never what an earlier intent enunciated.
+// A text or data enunciated not perceived, see `Phenomenon.Text.perceived`, is perceived only as its markup, its content read by the path of its name, see `Agency.readText`.
+// The value of the script, unless `Unit`, `null` or a function, is enunciated the same way, as the last of what the intent enunciates, see `Agency`.
 // The result of the intent is enunciated by the computer, responding to the intent:
-// its value, unless `Unit` or `null`, or the impediment describing its failure, if it failed.
+// where its edits were applied, what Python printed, or the impediment describing its failure, if it failed.
+// An intent which impedes, see `Agency.impede`, never rests, the cognizer perceiving the reason among what it enunciated.
 // The content of the texts and data of the cogitation is kept apart, by its ref, see `Contents`:
-// the content of what an intent created arrives along its result, to be kept with the rest,
-// while a text or data it returned, whose content is kept nowhere, e.g. made up, is perceived as an impediment.
+// the content of what an intent created arrives along its result, to be kept with the rest.
 // The cogitations it invoked are unfolded by the host, each one from its prompt, the current one awaiting their outcomes,
 // enunciated in it after the response to the intent, once all of them rest, in the order they were invoked,
-// and, when the intent is not perceived, see `Phenomenon.Intent.perceive`, none of them impeded, enunciated by self as its output too, resting it without inferring again.
+// each headed by the name of its invocation, the cognizer inferring again, so that it decides what follows from them.
 // The cogitation rests, until another interaction progresses it, when the intent is not responded:
-// when it enunciated output, invoking nothing, using no skill and not failing, its value being ignored,
-// or, when it is not perceived, with its result enunciated by self after its output, as the output too.
+// when it rests, see `Agency.rest`, having enunciated output, its value included, invoking nothing, using no skill, and neither failing nor impeding,
+// while an intent resting with nothing enunciated is responded with a text telling so.
+// An intent resting which invokes rests its cogitation once all of them rest, none of them impeded, without inferring again,
+// their outcomes following its output, each named by the path of its invocation, see the host.
 // An intent with an empty result, enunciating and invoking nothing, is responded with a text telling that nothing of it is perceived,
 // e.g. what it printed, instead of resting the cogitation with no output.
 // Each response ends with what the cogitation spent so far, its inferences and their tokens,
@@ -68,9 +73,10 @@ import com.xemantic.annie.text
 // A refused inference is followed by inferring once more, as a refusal might be a false positive of a filter of the provider,
 // e.g. by a fallback model of the cognizer, see `ClaudeInference`: the refused inference stays in the cogitation,
 // so that what it spent is counted, and the cognizer knows it was refused, while what it expressed is discarded.
-// An inference which did not complete, e.g. truncated, or refused once more, rests the cogitation with an impediment
-// enunciated by self instead, as its intent, or its answer, might be cut short.
-// So does an inference expressing neither an intent, nor a text to answer with.
+// An inference cut short by the limit of its output, or expressing neither an intent, nor a text to answer with,
+// is responded by the computer with an impediment, its intent never executed, as it might be cut short, so that the cognizer expresses it again.
+// The third one in a row rests the cogitation with the impediment enunciated by self instead, perceived by its invoker,
+// and so does at once what the cognizer cannot correct: an inference exceeding the context window, or refused once more.
 // A tool call which could not be executed, e.g. of another tool, or without a script, is responded by the computer
 // with the impediment the cognizer perceived in it, so that the cognizer can express its intent again,
 // rather than the text along the call ending the cogitation as its answer.
@@ -99,6 +105,10 @@ internal suspend fun unfold(
                 "e.g. what it printed: evaluate to what you need to know, or enunciate your answer.",
         "text/plain"
     )
+    val nothingEnunciated = contents.text(
+        "The intent rests, but nothing is enunciated, so that the cogitation does not rest: enunciate your answer, then call `agency.rest()`.",
+        "text/plain"
+    )
     fun spent(cogitation: Cogitation): Phenomenon.Text {
         val inferences = cogitation.enunciations.mapNotNull { it.inference }
         val allowance = allowance()
@@ -125,12 +135,28 @@ internal suspend fun unfold(
     val inference: Inference? = inferred.enunciations.last().inference
     val intent = phenomena.filterIsInstance<Phenomenon.Intent>().lastOrNull()
     val stop = inference?.stop
-    fun impeded(reason: String) = inferred.discardingRefused() + Enunciation(
+    // the inferences which the cognizer was told to express again, in a row, each responded by the computer, see below
+    val recovered = cogitation.enunciations.reversed().filter { it.actant.type == Actant.Type.COMPUTER }.takeWhile { response ->
+        (response.phenomena.firstOrNull() as? Phenomenon.Impediment)?.reason?.endsWith(EXPRESS_AGAIN) == true
+    }.size
+    // what the cognizer can correct itself is responded by the computer, so that it infers again, the intent cut short never executed,
+    // unless it did so twice in a row already: then the cogitation rests with the impediment, like for what it cannot correct
+    fun impeded(reason: String, recoverable: Boolean = false) = if (recoverable && recovered < 2) inferred + Enunciation(
+        actant = computer,
+        respondsTo = intent?.id,
+        phenomena = listOf(Phenomenon.Impediment("$reason$EXPRESS_AGAIN"), spent(inferred))
+    // what it expressed of its answer rests the cogitation too, followed by the impediment
+    ) else inferred.discardingRefused().resting() + Enunciation(
         actant = Actant.SELF,
-        phenomena = listOf(Phenomenon.Impediment(reason))
+        phenomena = listOf(Phenomenon.Impediment(reason)),
+        rests = true
     )
     return if (stop != null && stop.kind != Inference.Stop.Kind.COMPLETED) {
-        impeded("Inference not completed, stopped by ${stop.reason}${stop.category?.let { " ($it)" } ?: ""}")
+        impeded(
+            "Inference not completed, stopped by ${stop.reason}${stop.category?.let { " ($it)" } ?: ""}",
+            // cut by the limit of its output, while a context window exceeded only grows, and a refusal was already inferred again
+            recoverable = stop.kind == Inference.Stop.Kind.TRUNCATED && stop.reason != "model_context_window_exceeded"
+        )
     } else if (intent == null) {
         val callImpeded = phenomena.filterIsInstance<Phenomenon.Impediment>()
         if (callImpeded.isNotEmpty()) {
@@ -139,15 +165,15 @@ internal suspend fun unfold(
                 actant = computer,
                 phenomena = callImpeded + spent(inferred)
             )
-        } else if (phenomena.any { it is Phenomenon.Text }) {
-            // the text of an inference expressing no intent is the answer, enunciated by self last, so the cogitation rests
-            inferred
+        } else if (phenomena.any { it is Text }) {
+            // the text of an inference expressing no intent is the answer, resting the cogitation
+            inferred.resting()
         } else {
-            impeded("Neither an intent nor an answer expressed")
+            impeded("Neither an intent nor an answer expressed", recoverable = true)
         }
     } else {
         val initiated = Clock.System.now()
-        val (executedResult, executedOutput, invoked, created, requested) = executor.execute(
+        (val executedResult = result, val output, val invoked, val created = contents, val requested = skills, val restAsked = rests) = executor.execute(
             intent,
             object : Metacognition by metacognition { override suspend fun cogitation() = inferred },
             cogitation.usedSkills.toSet(),
@@ -157,11 +183,6 @@ internal suspend fun unfold(
         )
         val executed = Clock.System.now()
         contents.keepAll(created)
-        fun kept(phenomena: List<Phenomenon>) = phenomena.map { phenomenon ->
-            val ref = phenomenon.ref
-            if (ref == null || contents.content(ref) != null) phenomenon
-            else Phenomenon.Impediment("No content of $ref is kept: a script returns a text or data of a cogitation, never one made up")
-        }
         // the skills the intent used, responded with their documents, see Agency.use,
         // each preceded by the ones it uses, not used yet, see Skill.uses
         val used = mutableListOf<String>()
@@ -177,26 +198,20 @@ internal suspend fun unfold(
                 }
             }
         }
-        val result = kept(executedResult) + documents
-        val output = kept(executedOutput)
+        val result = executedResult + documents
+        val failed = result.any { it is Impediment }
+        // resting once the cogitations it invoked rest is up to the host, see Agency.rest
+        val resting = restAsked && requested.isEmpty() && !failed
+        val rests = resting && output.isNotEmpty() && invoked.isEmpty()
+        val restingUnheard = restAsked && output.isEmpty() && invoked.isEmpty() && !failed
         val enunciated = if (output.isEmpty()) inferred else inferred + Enunciation(
             actant = Actant.SELF,
             initiated = initiated,
             finalized = executed,
-            phenomena = output
+            phenomena = output,
+            rests = resting
         )
-        val failed = result.any { it is Phenomenon.Impediment }
-        // an intent not perceived, invoking nothing, using no skill and not failing, has its result enunciated as the output too
-        val answered = !intent.perceive && invoked.isEmpty() && requested.isEmpty() && !failed && (output + result).isNotEmpty()
-        val rests = output.isNotEmpty() && invoked.isEmpty() && requested.isEmpty() && !failed
-        val unfolded = if (answered) {
-            inferred + Enunciation(
-                actant = Actant.SELF,
-                initiated = initiated,
-                finalized = executed,
-                phenomena = output + result
-            )
-        } else if (rests) {
+        val unfolded = if (rests) {
             enunciated
         } else {
             enunciated + Enunciation(
@@ -204,25 +219,33 @@ internal suspend fun unfold(
                 initiated = initiated,
                 finalized = executed,
                 respondsTo = intent.id,
-                phenomena = result.ifEmpty { if (invoked.isEmpty()) listOf(nothingPerceived) else emptyList() } + spent(inferred)
+                phenomena = (if (restingUnheard) result + nothingEnunciated else result.ifEmpty {
+                    if (invoked.isEmpty() && output.isEmpty()) listOf(nothingPerceived) else emptyList()
+                }) + spent(inferred)
             )
         }
         unfolded.copy(usedSkills = unfolded.usedSkills + used)
     }
 }
 
+/** Ends the impediment of an inference the cognizer is told to express again, see [unfold]. */
+private const val EXPRESS_AGAIN = ": nothing of it was executed, express it again, in shorter steps, e.g. an intent writing a long file in parts."
+
 /** The [cogitation] followed by the enunciation of self expressing what the [cognizer] inferred from it, under its constitution. */
 private suspend fun infer(cognizer: Cognizer, cogitation: Cogitation): Cogitation {
     val initiated = Clock.System.now()
-    val cognized = cognizer.cognize(cogitation)
+    (val phenomena, val inference) = cognizer.cognize(cogitation)
     return cogitation + Enunciation(
         actant = Actant.SELF,
         initiated = initiated,
         finalized = Clock.System.now(),
-        phenomena = cognized.phenomena,
-        inference = cognized.inference?.copy(constitution = cogitation.constitution.id)
+        phenomena = phenomena,
+        inference = inference?.copy(constitution = cogitation.constitution.id)
     )
 }
+
+/** This cogitation, its last enunciation resting it, see [Enunciation.rests]. */
+private fun Cogitation.resting(): Cogitation = copy(enunciations = enunciations.dropLast(1) + enunciations.last().copy(rests = true))
 
 /** Whether the last inference of this cogitation was refused. */
 private val Cogitation.refused: Boolean get() = enunciations.last().inference?.stop?.kind == Inference.Stop.Kind.REFUSED

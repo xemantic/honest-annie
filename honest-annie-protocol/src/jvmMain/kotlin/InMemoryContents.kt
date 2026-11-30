@@ -18,10 +18,7 @@
 
 package com.xemantic.annie
 
-import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
-
-internal actual fun sha256(content: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(content)
 
 /** The [Contents] kept in memory, e.g. of the cogitations of a host, which lives as long as they do. */
 class InMemoryContents : Contents {

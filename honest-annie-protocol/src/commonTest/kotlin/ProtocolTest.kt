@@ -29,7 +29,7 @@ class ProtocolTest {
     private val cogitation = Cogitation(
         constitution = Constitution("Be honest", "test-model"),
         enunciations = listOf(Enunciation(
-            actant = Actant.INVOKER,
+            actant = Actant.SELF,
             initiated = Instant.parse("2026-11-24T12:00:00Z"),
             phenomena = listOf(textOf("Count \"the\" lines\n\u001E").first)
         ))
@@ -79,10 +79,11 @@ class ProtocolTest {
                 result = listOf(two),
                 output = listOf(image, Phenomenon.Impediment("stuck")),
                 invoked = listOf(
-                    Invocation(id = "invocation-1", prompt = "Count", constitution = Constitution("Be brief", "test-model")),
-                    Invocation(id = "invocation-2", prompt = "Train", computer = Computer(id = "computer-1", type = "gpu"), repl = "training")
+                    Invocation(id = "invocation-1", name = "count", prompt = "Count", constitution = Constitution("Be brief", "test-model")),
+                    Invocation(id = "invocation-2", name = "train", prompt = "Train", computer = Computer(id = "computer-1", type = "gpu"), repl = "training")
                 ),
-                contents = mapOf(two.ref to twoContent, image.ref to imageContent)
+                contents = mapOf(two.ref to twoContent, image.ref to imageContent),
+                rests = true
             ),
             ExecutorResponse.Recall(id = "request-3", recall = "recall-1", ancestors = true),
             ExecutorResponse.Load(id = "request-3", load = "load-1", ref = two.ref),

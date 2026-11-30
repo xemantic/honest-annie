@@ -44,6 +44,7 @@ data class Constitution(
 /**
  * A code-based intent is using an agency instance to act.
  * Note: the last expression of the script, if not a function or Unit, will be converted to: `agency.enunciate(result.toString())`.
+ * Note: an inference expressing only text, and no intent, rests the cogitation like [Agency.rest], the text being perceived by the parent.
  */
 interface Agency {
     /** current */
@@ -60,6 +61,7 @@ interface Agency {
      * Returns immediately: once the current intent is executed, the children unfold, and the current cogitation awaits them,
      * perceiving their last enunciated phenomena once all of them rest, in the order they were invoked, each headed by its [name],
      * e.g. `prompts.forEachIndexed { i, prompt -> agency.invoke("part$i", prompt) }`.
+     * A child the host could not unfold, e.g. its budget spent, is perceived as an impediment instead.
      * @param name telling its outcome, read by [readText] in a later parent intent: unique among the invocations of an intent
      * @param computer the type of a new computer to start for it, when null it runs on the current computer
      * @param repl the name of the REPL of its computer to run in, so that child cogitations can start a fresh REPL. Otherwise, the REPL is shared with the parent, and it starts with "default" on a new [computer]
@@ -114,15 +116,15 @@ interface Agency {
      */
     suspend fun read(path: String, vararg lines: IntRange): String
     /**
-     * The text of a named enunciated phenomenon.
-     * @param path a single name or `invocation_name/enunciation_name`, as it is perceived in your metadata.
+     * The text of a named enunciated phenomenon
+     * @param path a single name or `invocation_name/enunciation_name`, if you perceive these references as a parent
      */
     suspend fun readText(path: String, vararg lines: IntRange): String
     /**
-     * The data of a named enunciated phenomenon.
-     * @param path a single name or `invocation_name/enunciation_name`, as it is perceived in your metadata.
+     * The data of a named enunciated phenomenon
+     * @param path a single name or `invocation_name/enunciation_name`, if you perceive these references as a parent
      */
-    suspend fun readBytes(path: String, name: String): ByteArray
+    suspend fun readBytes(path: String): ByteArray
 }
 
 /** SHA-256 of all but [Constitution.created], in hex, referred to by the constitutions altering it, see [Constitution.alters] */

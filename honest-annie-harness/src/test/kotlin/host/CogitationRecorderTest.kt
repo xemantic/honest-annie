@@ -45,9 +45,9 @@ class CogitationRecorderTest {
 
     private val computer = Actant(type = Actant.Type.COMPUTER, name = "computer")
 
-    private val intent = Phenomenon.Intent(script = "agency.invoke(\"sub\")")
+    private val intent = Phenomenon.Intent(script = "agency.invoke(\"sub\", \"sub\")")
 
-    private val another = Phenomenon.Intent(script = "agency.invoke(\"another\")")
+    private val another = Phenomenon.Intent(script = "agency.invoke(\"another\", \"another\")")
 
     @Test
     fun `should list recorded phenomena in the order of their enunciation`() = runTest {
@@ -134,7 +134,7 @@ class CogitationRecorderTest {
         val cogitation = Cogitation(
             constitution = Constitution("", "test-model"),
             enunciations = listOf(Enunciation(
-                actant = Actant.INVOKER,
+                actant = Actant.SELF,
                 phenomena = listOf(testContents.skill("python", "# The python skill"), text("sub"))
             ))
         )
@@ -147,8 +147,8 @@ class CogitationRecorderTest {
         val files = root.listDirectoryEntries().map { it.name }.sorted() - setOf(
             "cogitation.md", "constitution.md", "inferences.json"
         )
-        assert(files == listOf("001-1-invoker-skill.md", "001-2-invoker-text.md"))
-        assert(root.resolve("001-1-invoker-skill.md").readText() == "# The python skill")
+        assert(files == listOf("001-1-self-skill.md", "001-2-self-text.md"))
+        assert(root.resolve("001-1-self-skill.md").readText() == "# The python skill")
     }
 
     @Test
@@ -347,7 +347,7 @@ class CogitationRecorderTest {
             constitution = Constitution("", "test-model"),
             enunciations = listOf(
                 Enunciation(
-                    actant = Actant.INVOKER,
+                    actant = Actant.SELF,
                     initiated = Instant.parse("2026-10-23T13:14:59Z"),
                     phenomena = listOf(text("sub"))
                 ),
@@ -474,14 +474,17 @@ class CogitationRecorderTest {
     }
 
     @Test
-    fun `should mark intent not perceived in the index`() = runTest {
+    fun `should mark text and data not perceived in the index`() = runTest {
         // given
         val recordingDir = createTempDirectory("cogitations")
         val cogitation = Cogitation(
             constitution = Constitution("", "test-model"),
             enunciations = listOf(
-                Enunciation(actant = Actant.SELF, phenomena = listOf(Phenomenon.Intent(script = "6 * 7", perceive = false))),
-                Enunciation(actant = Actant.SELF, phenomena = listOf(Phenomenon.Intent(script = "6 * 7")))
+                Enunciation(actant = Actant.SELF, phenomena = listOf(
+                    text("judged"),
+                    text("1: NUM", "text/plain").copy(perceived = false),
+                    data(byteArrayOf(4, 2), "application/octet-stream").copy(perceived = false)
+                ))
             )
         )
 
@@ -490,8 +493,7 @@ class CogitationRecorderTest {
 
         // then
         val index = recordingDir.listDirectoryEntries().single().resolve("cogitation.md").readText()
-        assert("[intent](001-1-self-intent.kts) not perceived |" in index)
-        assert("[intent](002-1-self-intent.kts) |" in index)
+        assert("[text](001-1-self-text.md) [text-2](001-2-self-text.txt) not perceived [data](001-3-self-data.bin) not perceived |" in index)
     }
 
 }

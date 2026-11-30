@@ -58,7 +58,7 @@ class LocalComputerProviderTest {
 
         // when
         val pids = listOf(first.openRepl(), first.openRepl(), second.openRepl()).map { repl ->
-            repl.execute(pid, context).let { it.text(it.result.single()) }.toLong()
+            repl.execute(pid, context).let { it.text(it.output.single()) }.toLong()
         }
 
         // then

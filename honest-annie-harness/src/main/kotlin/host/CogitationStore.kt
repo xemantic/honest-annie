@@ -38,6 +38,7 @@ import kotlin.time.Instant
  * filled in again for the cogitations invoked under it, `null` when it was given whole, e.g. altered by a script.
  * @property outcomes the responses to the [invoked] cogitations which rested, kept until all of them do,
  * to be appended to the [cogitation] together, in the order of their invocations.
+ * @property resting whether the intent of the last step rests the cogitation once the cogitations it invoked rest, see [com.xemantic.annie.Agency.rest].
  */
 data class Unfolding(
     val id: String,
@@ -47,7 +48,8 @@ data class Unfolding(
     val invocation: Invocation? = null,
     val invoked: List<Invocation> = emptyList(),
     val outcomes: List<Enunciation> = emptyList(),
-    val initiated: Instant = Clock.System.now()
+    val initiated: Instant = Clock.System.now(),
+    val resting: Boolean = false
 ) {
     /** The [invoked] cogitations whose outcome is neither enunciated in the [cogitation], nor among the [outcomes], see [Enunciation.respondsTo]. */
     val awaited: List<Invocation> get() {

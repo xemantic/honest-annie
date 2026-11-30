@@ -18,6 +18,8 @@
 
 package com.xemantic.annie
 
+import dev.whyoleg.cryptography.CryptographyProvider
+import dev.whyoleg.cryptography.algorithms.SHA256
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -28,4 +30,6 @@ actual val Constitution.id: String get() = sha256(
     JsonArray(listOf(text, model, alters, reason).map(::JsonPrimitive)).toString().encodeToByteArray()
 ).toHexString()
 
-internal expect fun sha256(content: ByteArray): ByteArray
+private val hasher = CryptographyProvider.Default.get(SHA256).hasher()
+
+internal fun sha256(content: ByteArray): ByteArray = hasher.hashBlocking(content)

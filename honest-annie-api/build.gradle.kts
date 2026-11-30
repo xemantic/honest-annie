@@ -39,6 +39,9 @@ kotlin {
                 api(libs.kotlinx.serialization.json)
                 // await of the scripts
                 api(libs.kotlinx.coroutines.core)
+                // the SHA-256 of the id of a constitution, by the cryptography of each platform
+                implementation(libs.cryptography.core)
+                implementation(libs.cryptography.provider.optimal)
             }
         }
 

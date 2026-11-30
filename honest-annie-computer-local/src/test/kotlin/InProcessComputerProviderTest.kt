@@ -25,6 +25,8 @@ import com.xemantic.annie.InMemoryContents
 import com.xemantic.annie.IntentContext
 import com.xemantic.annie.Phenomenon
 import com.xemantic.kotlin.test.assert
+import com.xemantic.kotlin.test.have
+import com.xemantic.kotlin.test.should
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.time.Duration.Companion.minutes
@@ -43,13 +45,13 @@ class InProcessComputerProviderTest {
         val other = computer.openRepl()
 
         // when
-        val inHost = repl.execute(Phenomenon.Intent(script = "val answer = ProcessHandle.current().pid()\nanswer"), context).result
+        val inHost = repl.execute(Phenomenon.Intent(script = "val answer = ProcessHandle.current().pid()\nanswer"), context).output
         val apart = other.execute(Phenomenon.Intent(script = "answer"), context).result
         computer.close()
 
         // then
-        assert(inHost == listOf(text("${ProcessHandle.current().pid()}", "text/plain")))
-        assert(apart.single() is Phenomenon.Impediment)
+        assert(inHost == listOf(text("${ProcessHandle.current().pid()}")))
+        assert(apart.single() is Impediment)
     }
 
     @Test
@@ -59,14 +61,16 @@ class InProcessComputerProviderTest {
 
         // when
         val executed = repl.execute(
-            Phenomenon.Intent(script = $$"agency.enunciate(\"depth ${metacognition.cogitation().depth}\")\nagency.invoke(\"sub\")"),
+            Phenomenon.Intent(script = $$"agency.enunciate(\"depth ${metacognition.cogitation().depth}\")\nagency.invoke(\"sub\", \"sub\")"),
             context
         )
 
         // then
-        assert(executed.invoked.single().prompt == "sub")
-        assert(executed.result.isEmpty())
-        assert(executed.output == listOf(text("depth 2")))
+        executed should {
+            have(invoked.single().prompt == "sub")
+            have(result.isEmpty())
+            have(output == listOf(text("depth 2")))
+        }
     }
 
 }

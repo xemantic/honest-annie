@@ -116,14 +116,16 @@ interface ScriptExecutor : AutoCloseable {
  * to be enunciated by the harness as the output of the cogitation,
  * the cogitations it [invoked], in their order, see [Agency.invoke], to be unfolded by the host,
  * the [contents] of the texts and data it created, by their refs, to be kept by the host, see [Contents.keepAll],
- * and the names of the [skills] it used, in their order, see [Agency.use], whose documents the harness responds with.
+ * the names of the [skills] it used, in their order, see [Agency.use], whose documents the harness responds with,
+ * and whether it [rests] its cogitation, see [Agency.rest].
  */
 data class ExecutedIntent(
     val result: List<Phenomenon>,
     val output: List<Phenomenon> = emptyList(),
     val invoked: List<Invocation> = emptyList(),
     val contents: Map<String, ByteArray> = emptyMap(),
-    val skills: List<String> = emptyList()
+    val skills: List<String> = emptyList(),
+    val rests: Boolean = false
 )
 
 /**
@@ -131,6 +133,7 @@ data class ExecutedIntent(
  * whose intent tells it, but what the host needs to unfold the invoked one,
  * the first enunciation of which is the [prompt], of this [id], which its outcome responds to, see [Enunciation.respondsTo].
  *
+ * @property name given by the invoking intent, telling its outcome among the others, see [Enunciation.invocation].
  * @property constitution of the invoked cogitation, `null` when it is the one of its invoker,
  * kept by the host when it is not yet, see [Metacognition.constitutions].
  * @property computer the new computer started for the invoked cogitation, `null` when it runs on the computer of its invoker.
@@ -143,6 +146,7 @@ data class ExecutedIntent(
 @Serializable
 data class Invocation(
     val id: String,
+    val name: String,
     val prompt: String,
     val constitution: Constitution? = null,
     val computer: Computer? = null,
@@ -151,5 +155,5 @@ data class Invocation(
     val skills: List<String>? = null,
     val use: List<String> = emptyList()
 ) {
-    override fun toString(): String = "Invocation(id=$id)"
+    override fun toString(): String = "Invocation(id=$id, name=$name)"
 }

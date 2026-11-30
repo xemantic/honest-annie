@@ -28,6 +28,8 @@ import com.xemantic.annie.readBytes
 import com.xemantic.annie.readText
 import com.xemantic.ai.file.magic.MediaType
 import com.xemantic.ai.file.magic.detectMediaType
+import com.xemantic.annie.plus
+import com.xemantic.annie.unaryPlus
 import kotlin.io.encoding.Base64
 import kotlin.time.Instant
 
@@ -78,7 +80,7 @@ sealed interface Perceived {
 }
 
 /** The result of the tool call of an intent never executed, e.g. interrupted, as an API rejects a tool call without one. */
-const val NOT_EXECUTED: String = "<annie:impediment/>\nThe intent was not executed."
+const val NOT_EXECUTED: String = "<annie:impediment>\nThe intent was not executed.\n</annie:impediment>"
 
 /**
  * How many characters of each text of the result of an intent the model perceives, see [Perceived.Result]:
@@ -101,9 +103,12 @@ private val imageMediaTypes = setOf(MediaType.JPEG, MediaType.PNG, MediaType.GIF
 
 /**
  * What the cognizer expressed in an inference, see [isExpressed], becomes assistant turns: its intents, monologues and texts.
- * Everything else is perceived in user turns,
- * headed by the actant of the enunciation, or as an outcome, see [Enunciation.isOutcome], the first one by the depth of the cogitation too,
- * the documents of the skills leading the task each perceived apart before its heading, see [Perceived.Text.shared].
+ * Everything else is perceived in user turns, each enunciation wrapped in an `annie:enunciation` element telling its actant,
+ * and the name of its invocation, when it is an outcome, see [Enunciation.isOutcome], the first one headed by the depth of the cogitation too,
+ * the documents of the skills leading the task each perceived apart before it, see [Perceived.Text.shared].
+ * Each text, impediment and document of a skill is wrapped in an element of its own, so that the model tells where it ends,
+ * while data is only marked, an image or a PDF document following its markup as an attachment, in the order of the phenomena:
+ * the element of the enunciation is closed by the text following the attachment.
  * The role follows the expression, not the actant:
  * the output an intent enunciates, and the output of an invoked cogitation, are enunciated by [Actant.Type.SELF], yet perceived.
  * The execution of an intent, expressed as a tool call, is perceived as its [Perceived.Result]:
@@ -111,6 +116,8 @@ private val imageMediaTypes = setOf(MediaType.JPEG, MediaType.PNG, MediaType.GIF
  * followed by the outcomes of the cogitations it invoked, which the cogitation awaits before its next inference,
  * each text of them cut beyond [MAX_RESULT_TEXT_LENGTH] characters, telling how a script reads the rest of it:
  * an outcome perceived after the result, as a text of the user turn, is taken by the model for the words of the user.
+ * A text or data not perceived, see [Phenomenon.Text.perceived], is perceived only by its markup, as it is stored, its name included,
+ * so that the rendering stays the same, cached, once a later intent reads its content.
  *
  * @param contents keeping the content of the texts and data of the cogitation.
  * @param intent the assistant part of the intent.
@@ -149,9 +156,9 @@ fun <P> Cogitation.toTurns(
         // the documents of the skills leading the task, a prefix shared by the cogitations invoked using the same skills
         var leading = enunciationIndex == 0
         enunciation.phenomena.forEachIndexed { phenomenonIndex, phenomenon ->
-            leading = leading && phenomenon is Phenomenon.Skill
+            leading = leading && phenomenon is Skill
             when (phenomenon) {
-                is Phenomenon.Skill if leading -> turns.replaceUserParts(
+                is Skill if leading -> turns.replaceUserParts(
                     turns.userParts() + Perceived.Text(phenomenon.toText(contents, cut = false, enunciationIndex, phenomenonIndex), shared = true)
                 )
                 is Intent -> {
@@ -159,18 +166,23 @@ fun <P> Cogitation.toTurns(
                     called = phenomenon
                 }
                 is Monologue -> monologue(phenomenon)?.let { turns.appendAssistant(it) }
-                is Phenomenon.Text if expressed -> text(contents.readText(phenomenon))?.let { turns.appendAssistant(it) }
+                is Text if expressed -> text(contents.readText(phenomenon))?.let { turns.appendAssistant(it) }
                 // a tool call which could not be executed, perceived in the response of the computer to it
-                is Phenomenon.Impediment if expressed -> {}
+                is Impediment if expressed -> {}
                 else -> {
                     val text = phenomenon.toText(contents, cut = result != null, enunciationIndex, phenomenonIndex)
                     val perceived = result ?: turns.userParts()
-                    perceived.appendText(if (headed) text else "${enunciation.headingTag()}\n$text")
+                    perceived.appendText(if (headed) text else "${enunciation.openingTag()}\n$text")
                     headed = true
-                    if (phenomenon is Phenomenon.Data) contents.readBytes(phenomenon).toAttachment()?.let { perceived += it }
+                    if (phenomenon is Data && phenomenon.perceived) contents.readBytes(phenomenon).toAttachment()?.let { perceived += it }
                     if (result == null) turns.replaceUserParts(perceived)
                 }
             }
+        }
+        if (headed) {
+            val perceived = result ?: turns.userParts()
+            perceived.appendText("</annie:enunciation>")
+            if (result == null) turns.replaceUserParts(perceived)
         }
     }
     // an intent awaiting its execution is the last enunciation, followed by nothing to perceive yet
@@ -193,7 +205,7 @@ fun <P> Cogitation.toTurns(
  * it carries its inference, or an intent or a monologue, which only an inference expresses.
  */
 private val Enunciation.isExpressed: Boolean get() = actant == Actant.SELF && respondsTo == null
-        && (inference != null || phenomena.any { it is Phenomenon.Intent || it is Monologue })
+        && (inference != null || phenomena.any { it is Intent || it is Monologue })
 
 /**
  * Whether this enunciation is part of executing the [intent]: the response of the computer to it,
@@ -201,17 +213,6 @@ private val Enunciation.isExpressed: Boolean get() = actant == Actant.SELF && re
  */
 private fun Enunciation.isExecutionOf(intent: Phenomenon.Intent): Boolean =
     respondsTo == intent.id || (actant == Actant.SELF && respondsTo == null && inference == null)
-
-/**
- * The tag heading this enunciation, see [actantTag]:
- * an outcome of an invoked cogitation is headed as an outcome arriving, rather than as an actant of self,
- * which the model takes for what it expressed itself, distrusting it as words it never wrote.
- */
-private fun Enunciation.headingTag(): String = if (isOutcome) buildString {
-    append("<annie:outcome")
-    appendTimes(this@headingTag)
-    append("/>")
-} else actantTag()
 
 private fun ByteArray.toAttachment(): Perceived.Attachment? {
     val mediaType = detectMediaType() ?: return null
@@ -234,7 +235,7 @@ private fun <P> MutableList<Turn<P>>.replaceUserParts(parts: List<Perceived>) {
 /** Consecutive text is merged into a single part, never into a shared one, see [Perceived.Text.shared], an attachment always following its markup. */
 private fun MutableList<Perceived>.appendText(text: String) {
     val lastPart = lastOrNull()
-    if (lastPart is Perceived.Text && !lastPart.shared) this[lastIndex] = Perceived.Text("${lastPart.text}\n\n$text") else this += Perceived.Text(text)
+    if (lastPart is Perceived.Text && !lastPart.shared) this[lastIndex] = Perceived.Text("${lastPart.text}\n$text") else this += Perceived.Text(text)
 }
 
 private fun <P> MutableList<Turn<P>>.appendAssistant(part: P) {
@@ -247,24 +248,31 @@ private fun <P> MutableList<Turn<P>>.appendAssistant(part: P) {
 }
 
 /**
- * Renders the actant as in-band markup, the only metadata channel every provider shows to the model.
+ * Opens the element of this enunciation, its metadata rendered as in-band markup, the only channel every provider shows to the model:
+ * its actant, the name of the actant, unless it is self, and the name of its invocation, when it is an outcome, see `Agency.readText`.
  * Only stored values are used, so the rendering of past turns never changes and stays cached.
  * What an enunciation responds to is never rendered: an id the model never saw, as the ids of intents and of invoked cogitations
  * are never perceived, the result of an intent following its tool call, and the outcomes of invoked cogitations the response to it,
  * in the order of their invocations.
  */
-private fun Enunciation.actantTag(): String = buildString {
-    append("<annie:actant")
-    append(" type=\"").append(actant.type.name.lowercase()).append('"')
-    append(" name=\"").append(actant.name.xmlEscaped()).append('"')
-    appendTimes(this@actantTag)
-    append("/>")
+private fun Enunciation.openingTag(): String = buildString {
+    +"<annie:enunciation"
+    +" actant=\"" + actant.type.name.lowercase() + '"'
+    if (actant != Actant.SELF) appendName(actant.name)
+    invocation?.let { +" invocation=\"" + it.xmlEscaped() + '"' }
+    appendTimes(this@openingTag)
+    +">"
+}
+
+/** The [name] of a text, data, or invocation, which a script reads it by, see `Agency.readText`, if it has one. */
+private fun StringBuilder.appendName(name: String?) {
+    if (name != null) +" name=\"" + name.xmlEscaped() + '"'
 }
 
 private fun StringBuilder.appendTimes(enunciation: Enunciation) {
-    append(" initiated=\"").append(enunciation.initiated.toMillisecondsString()).append('"')
+    +" initiated=\"" + enunciation.initiated.toMillisecondsString() + '"'
     if (enunciation.finalized != enunciation.initiated) {
-        append(" finalized=\"").append(enunciation.finalized.toMillisecondsString()).append('"')
+        +" finalized=\"" + enunciation.finalized.toMillisecondsString() + '"'
     }
 }
 
@@ -285,9 +293,10 @@ private fun String.xmlEscaped(): String = this
  */
 private fun Phenomenon.Text.cut(text: String, enunciationIndex: Int, phenomenonIndex: Int): String {
     if (text.length <= MAX_RESULT_TEXT_LENGTH) return text
-    val kept = text.take(MAX_RESULT_TEXT_LENGTH)
+    // never between the two code units of a character, e.g. of an emoji: half of it is refused by the model APIs as invalid JSON
+    val kept = text.take(if (text[MAX_RESULT_TEXT_LENGTH - 1].isHighSurrogate()) MAX_RESULT_TEXT_LENGTH - 1 else MAX_RESULT_TEXT_LENGTH)
     val line = kept.count { it == '\n' } + 1
-    return kept + "\n… ${text.length - MAX_RESULT_TEXT_LENGTH} more characters omitted, of $lines lines, " +
+    return kept + "\n… ${text.length - kept.length} more characters omitted, of $lines lines, " +
             "read by `metacognition.readText(metacognition.cogitation().enunciations[$enunciationIndex].phenomena[$phenomenonIndex], $line..$lines)` in a Kotlin script, " +
             "once you use the `metacognition` skill"
 }
@@ -295,16 +304,32 @@ private fun Phenomenon.Text.cut(text: String, enunciationIndex: Int, phenomenonI
 /** The text of this phenomenon, of a [Text] of the result of an intent [cut], see [Phenomenon.Text.cut]. */
 private fun Phenomenon.toText(contents: Contents, cut: Boolean, enunciationIndex: Int, phenomenonIndex: Int): String = when (this) {
     is Intent -> script
+    // only its markup, its content read by a script, see Phenomenon.Text.perceived
+    is Text if !perceived -> buildString {
+        +"<annie:text"
+        appendName(name)
+        +" content-type=\"" + contentType.xmlEscaped() + '"'
+        +" length=\"" + this@toText.length + '"'
+        +" lines=\"" + this@toText.lines + '"'
+        +" perceived=\"false\"/>"
+    }
     is Text -> contents.readText(this).let { if (cut) cut(it, enunciationIndex, phenomenonIndex) else it }.let { text ->
-        if (contentType == "text/markdown") text else "<annie:text content-type=\"${contentType.xmlEscaped()}\"/>\n$text"
+        buildString {
+            +"<annie:text"
+            appendName(name)
+            if (contentType != "text/markdown") +" content-type=\"" + contentType.xmlEscaped() + '"'
+            +">\n" + text + "\n</annie:text>"
+        }
     }
     // an image or a PDF document is perceived after this markup, see `toAttachment`
     is Data -> buildString {
-        append("<annie:data")
-        append(" content-type=\"").append(contentType.xmlEscaped()).append('"')
-        append(" size=\"").append(size).append("\"/>")
+        +"<annie:data"
+        appendName(name)
+        +" content-type=\"" + contentType.xmlEscaped() + '"'
+        +" size=\"" + size + '"'
+        +(if (perceived) "/>" else " perceived=\"false\"/>")
     }
-    is Impediment -> "<annie:impediment/>\n$reason"
+    is Impediment -> "<annie:impediment>\n$reason\n</annie:impediment>"
     is Monologue -> contents.readText(this)
-    is Skill -> "<annie:skill name=\"${name.xmlEscaped()}\"/>\n${contents.readText(this)}"
+    is Skill -> "<annie:skill name=\"${name.xmlEscaped()}\">\n${contents.readText(this)}\n</annie:skill>"
 }

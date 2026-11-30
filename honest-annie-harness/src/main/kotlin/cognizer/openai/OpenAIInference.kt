@@ -393,7 +393,7 @@ private fun List<Any>.text(): String? =
 
 /** The text of a tool result, which an OpenAI API accepts only as text. */
 private val Perceived.Result.text: String get() =
-    parts.filterIsInstance<Perceived.Text>().joinToString(separator = "\n\n") { it.text }
+    parts.filterIsInstance<Perceived.Text>().joinToString(separator = "\n") { it.text }
 
 /** The images and documents of a tool result, perceived in a user message following it. */
 private val Perceived.Result.attachments: List<Perceived> get() = parts.filterIsInstance<Perceived.Attachment>()

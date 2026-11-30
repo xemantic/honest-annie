@@ -73,6 +73,8 @@ data class Cogitation(
  * or of the cogitation invoked, see [Agency.invoke], when this enunciation is its outcome.
  * @property id unique within its cogitation, the [responseId] of what it responds to,
  * so that enunciating the same response again is recognized as such.
+ * @property invocation the name of the invocation this enunciation is the outcome of, see [Agency.invoke], `null` when it is none.
+ * @property rests whether it rests its cogitation, see [Agency.rest], its phenomena being perceived by the cogitation which invoked it.
  * @property inference the inference expressing this enunciation, `null` when it was not inferred.
  * Never perceived by the cognizer, so that the rendering of past turns never changes.
  */
@@ -84,6 +86,8 @@ data class Enunciation(
     val respondsTo: String? = null,
     val id: String = respondsTo?.let(::responseId) ?: randomId(),
     val phenomena: List<Phenomenon>,
+    val invocation: String? = null,
+    val rests: Boolean = false,
     val inference: Inference? = null
 ) {
     init {
@@ -100,7 +104,8 @@ data class Enunciation(
 fun responseId(requestId: String): String = "response-to-$requestId"
 
 /**
- * The content of phenomena with `ref` can be retrieved through [Metacognition.readText] and [Metacognition.readBytes]
+ * The content of phenomena with `ref` can be retrieved through [Metacognition.readText] and [Metacognition.readBytes],
+ * and the one of a named text or data of the outcome of an invocation through [Agency.readText] and [Agency.readBytes]
  */
 @Serializable
 sealed interface Phenomenon {
@@ -115,25 +120,29 @@ sealed interface Phenomenon {
         val language: Language = Language.KOTLIN,
         val script: String,
         val timeout: Duration? = null,
-        /** `false` when its result is the output, ending the cogitation, unless it fails */
-        val perceive: Boolean = true,
         val id: String = randomId()
     ) : Phenomenon {
         enum class Language { KOTLIN, BASH, PYTHON }
     }
+    /**
+     * @property perceived false when only its markup is perceived, its [name], [length] and [lines], its content read by [Agency.readText]
+     * @property name given when enunciated, see [Agency.enunciate]
+     */
     @Serializable
     data class Text(
         val ref: String,
         val length: Int,
         val lines: Int,
-        val contentType: String = "text/markdown"
+        val contentType: String = "text/markdown",
+        val perceived: Boolean = true,
+        val name: String? = null
     ) : Phenomenon
     /** The document of the skill of the [name], perceived once it is used, see [Agency.use], or before the prompt of a cogitation invoked using it */
     @Serializable
     data class Skill(val name: String, val ref: String) : Phenomenon
-    /** e.g. image, PDF, etc. */
+    /** e.g. image, PDF, etc., [perceived] and [name]d like a [Text] */
     @Serializable
-    data class Data(val ref: String, val size: Long, val contentType: String) : Phenomenon
+    data class Data(val ref: String, val size: Long, val contentType: String, val perceived: Boolean = true, val name: String? = null) : Phenomenon
     /** What impeded an intent, as the [reason] for it, see [Agency.impede]. */
     @Serializable
     data class Impediment(val reason: String) : Phenomenon
@@ -156,15 +165,14 @@ sealed interface Phenomenon {
 data class Edit(val path: String, val new: String, val old: String? = null, val all: Boolean = false)
 @Serializable
 data class Actant(val type: Type, val name: String, val spec: String? = null) {
-    enum class Type { SELF, INVOKER, OTHER_AI, HUMAN, COMPUTER, UNIDENTIFIED }
+    enum class Type { SELF, OTHER_AI, HUMAN, COMPUTER, UNIDENTIFIED }
     companion object {
-        /** The actant of every enunciation of the cognizer, never revealing its model. */
-        val SELF = Actant(type = Type.SELF, name = "self")
         /**
-         * The actant of the prompt of an invoked cogitation, its first enunciation: the cogitation which invoked it, see [Agency.invoke].
-         * The id of the prompt is the one of the invoked cogitation, which its outcome responds to in the invoking one, see [Enunciation.respondsTo].
+         * The actant of what is enunciated within the selfhood of the cognizer, rather than coming from the outside, never revealing its model:
+         * what it expresses, the outcomes of the cogitations it invoked, and the prompt of an invoked cogitation, its first enunciation, see [Agency.invoke],
+         * whose id is the one of the invoked cogitation, which its outcome responds to in the invoking one, see [Enunciation.respondsTo].
          */
-        val INVOKER = Actant(type = Type.INVOKER, name = "invoker")
+        val SELF = Actant(type = Type.SELF, name = "self")
     }
 }
 

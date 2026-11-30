@@ -31,6 +31,12 @@ see [DEVELOPMENT.md](DEVELOPMENT.md#markdown-soft-wrapping-in-the-ide) for how t
 - Place `@OptIn(...)` at the narrowest scope — on the statement or expression using the experimental API, not on the enclosing function.
   Annotating the whole function silently opts every other call in its body into the same API, hiding future accidental usages.
 
+- Context-sensitive resolution is enabled, so a type check of a sealed type names the subtype alone, e.g. `is Data` rather than `is Phenomenon.Data`, with no import of it.
+  Keep the qualifier where the short name already resolves to another class, e.g. `Phenomenon.Skill` where `Skill` of the harness is visible, which the compiler refuses as ambiguous,
+  and in the scripts of intents, e.g. the ones of tests and constitutions, which are compiled without it.
+- Build strings with the `+` of the API, see `Text.kt`, e.g. `buildString { +"$name: " + length }`, or `builder { +"…" }` on a `StringBuilder` kept in a property,
+  rather than with chains of `append`: it is what the constitutions teach the cognizers, so the code of the harness, pasted into the harness skill, shows the same.
+
 ### Tests
 
 - **Write the failing test first.**
@@ -62,6 +68,8 @@ see [DEVELOPMENT.md](DEVELOPMENT.md#markdown-soft-wrapping-in-the-ide) for how t
   Make every scripted cognizer of a test answer with text once its script goes unexpected.
   A script using what a skill provides, e.g. `metacognition`, in a cogitation which did not use the skill, is refused, so a test cognizer always answering with it repeats it forever:
   its cogitation uses the skill first, by `agency.use`, or the test gives it as used, by `Cogitation.usedSkills`.
+  So does an intent which only enunciates, as a cogitation rests only once an intent calls `agency.rest()`:
+  a test looping this way is reported by Gradle as *skipped*, not failed, so check the report for skipped tests too.
 - `createPythonVenv` only checks that `.venv/bin/python` exists, so a `.venv` with no pip (see the Debian/Ubuntu note in [README.md](README.md#running)) is never recreated, and `installPythonPackages` fails with `No module named pip`.
 
 - Since xemantic-kotlin-script 0.3.0 cancelling an intent never interrupts the thread of its session, so an intent blocking it, e.g. in `Thread.sleep`, or in `python`, runs to its end, and the next intents of the session wait for it.

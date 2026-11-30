@@ -50,7 +50,7 @@ class TurnsTest {
         val cogitation = Cogitation(
             constitution = Constitution("", "test-model"),
             enunciations = listOf(
-                Enunciation(actant = Actant.INVOKER, initiated = initiated, phenomena = listOf(text("judge"))),
+                Enunciation(actant = Actant.SELF, initiated = initiated, phenomena = listOf(text("judge"))),
                 Enunciation(actant = Actant.SELF, initiated = initiated, phenomena = listOf(intent)),
                 Enunciation(
                     actant = computer,
@@ -69,14 +69,19 @@ class TurnsTest {
         assert(turns.size == 3)
         assert((turns[0] as Turn.User).parts == listOf(Perceived.Text("""
             <annie:cogitation depth="2"/>
-            <annie:actant type="invoker" name="invoker" initiated="2026-10-24T10:15:30Z"/>
+            <annie:enunciation actant="self" initiated="2026-10-24T10:15:30Z">
+            <annie:text>
             judge
+            </annie:text>
+            </annie:enunciation>
         """.trimIndent())))
         assert((turns[1] as Turn.Assistant).parts == listOf("6 * 7"))
         assert((turns[2] as Turn.User).parts == listOf(Perceived.Result("call_1", listOf(Perceived.Text("""
-            <annie:actant type="computer" name="user's computer" initiated="2026-10-24T10:15:30Z"/>
-            <annie:impediment/>
+            <annie:enunciation actant="computer" name="user's computer" initiated="2026-10-24T10:15:30Z">
+            <annie:impediment>
             boom
+            </annie:impediment>
+            </annie:enunciation>
         """.trimIndent())))))
     }
 
@@ -86,7 +91,7 @@ class TurnsTest {
         val cogitation = Cogitation(
             constitution = Constitution("", "test-model"),
             enunciations = listOf(Enunciation(
-                actant = Actant.INVOKER,
+                actant = Actant.SELF,
                 initiated = initiated,
                 phenomena = listOf(text("judge"), testContents.skill("python", "# The python skill"))
             )),
@@ -99,11 +104,14 @@ class TurnsTest {
         // then
         assert((turns.single() as Turn.User).parts == listOf(Perceived.Text("""
             <annie:cogitation depth="1"/>
-            <annie:actant type="invoker" name="invoker" initiated="2026-10-24T10:15:30Z"/>
+            <annie:enunciation actant="self" initiated="2026-10-24T10:15:30Z">
+            <annie:text>
             judge
-
-            <annie:skill name="python"/>
+            </annie:text>
+            <annie:skill name="python">
             # The python skill
+            </annie:skill>
+            </annie:enunciation>
         """.trimIndent())))
     }
 
@@ -113,7 +121,7 @@ class TurnsTest {
         val cogitation = Cogitation(
             constitution = Constitution("", "test-model"),
             enunciations = listOf(Enunciation(
-                actant = Actant.INVOKER,
+                actant = Actant.SELF,
                 initiated = initiated,
                 phenomena = listOf(
                     testContents.skill("http", "# The http skill"),
@@ -129,9 +137,9 @@ class TurnsTest {
 
         // then
         assert((turns.single() as Turn.User).parts == listOf(
-            Perceived.Text("<annie:cogitation depth=\"1\"/>\n<annie:skill name=\"http\"/>\n# The http skill", shared = true),
-            Perceived.Text("<annie:skill name=\"json\"/>\n# The json skill", shared = true),
-            Perceived.Text("<annie:actant type=\"invoker\" name=\"invoker\" initiated=\"2026-10-24T10:15:30Z\"/>\njudge")
+            Perceived.Text("<annie:cogitation depth=\"1\"/>\n<annie:skill name=\"http\">\n# The http skill\n</annie:skill>", shared = true),
+            Perceived.Text("<annie:skill name=\"json\">\n# The json skill\n</annie:skill>", shared = true),
+            Perceived.Text("<annie:enunciation actant=\"self\" initiated=\"2026-10-24T10:15:30Z\">\n<annie:text>\njudge\n</annie:text>\n</annie:enunciation>")
         ))
     }
 
@@ -143,7 +151,7 @@ class TurnsTest {
         val cogitation = Cogitation(
             constitution = Constitution("", "test-model"),
             enunciations = listOf(
-                Enunciation(actant = Actant.INVOKER, initiated = initiated, phenomena = listOf(text("task"))),
+                Enunciation(actant = Actant.SELF, initiated = initiated, phenomena = listOf(text("task"))),
                 Enunciation(
                     actant = Actant.SELF,
                     initiated = initiated,
@@ -161,9 +169,11 @@ class TurnsTest {
         assert(turns.size == 3)
         assert((turns[1] as Turn.Assistant).parts == listOf("Found it."))
         assert((turns[2] as Turn.User).parts == listOf(Perceived.Text("""
-            <annie:actant type="computer" name="user's computer" initiated="2026-10-24T10:15:30Z"/>
-            <annie:impediment/>
+            <annie:enunciation actant="computer" name="user's computer" initiated="2026-10-24T10:15:30Z">
+            <annie:impediment>
             Your call carried no script
+            </annie:impediment>
+            </annie:enunciation>
         """.trimIndent())))
         // nor is the text along the call the output of the cogitation
         assert(cogitation.output.isEmpty())
@@ -172,11 +182,11 @@ class TurnsTest {
     @Test
     fun `should perceive output enunciated by intent, response to it, and outcomes of cogitations it invoked as result of its tool call`() {
         // given
-        val intent = Phenomenon.Intent(script = "agency.invoke(\"judge\")", id = "call_1")
+        val intent = Phenomenon.Intent(script = "agency.invoke(\"judge\", \"judge\")", id = "call_1")
         val cogitation = Cogitation(
             constitution = Constitution("", "test-model"),
             enunciations = listOf(
-                Enunciation(actant = Actant.INVOKER, initiated = initiated, phenomena = listOf(text("task"))),
+                Enunciation(actant = Actant.SELF, initiated = initiated, phenomena = listOf(text("task"))),
                 Enunciation(actant = Actant.SELF, initiated = initiated, phenomena = listOf(intent)),
                 Enunciation(actant = Actant.SELF, initiated = initiated, phenomena = listOf(text("so far"))),
                 Enunciation(
@@ -204,17 +214,105 @@ class TurnsTest {
         // as an actant of self the model takes it for its own words, and after the result for the words of the user
         assert((turns[2] as Turn.User).parts == listOf(
             Perceived.Result("call_1", listOf(Perceived.Text("""
-                <annie:actant type="self" name="self" initiated="2026-10-24T10:15:30Z"/>
+                <annie:enunciation actant="self" initiated="2026-10-24T10:15:30Z">
+                <annie:text>
                 so far
-
-                <annie:actant type="computer" name="user's computer" initiated="2026-10-24T10:15:30Z"/>
-                <annie:text content-type="text/plain"/>
+                </annie:text>
+                </annie:enunciation>
+                <annie:enunciation actant="computer" name="user's computer" initiated="2026-10-24T10:15:30Z">
+                <annie:text content-type="text/plain">
                 Spent
-
-                <annie:outcome initiated="2026-10-24T10:15:30Z"/>
+                </annie:text>
+                </annie:enunciation>
+                <annie:enunciation actant="self" initiated="2026-10-24T10:15:30Z">
+                <annie:text>
                 judged
+                </annie:text>
+                </annie:enunciation>
             """.trimIndent())))
         ))
+    }
+
+    @Test
+    fun `should perceive an outcome headed by the name of its invocation and only the named markup of a text and of an image not perceived`() {
+        // given
+        val intent = Phenomenon.Intent(script = "agency.invoke(\"judge\", \"judge\")", id = "call_1")
+        val cogitation = Cogitation(
+            constitution = Constitution("", "test-model"),
+            enunciations = listOf(
+                Enunciation(actant = Actant.SELF, initiated = initiated, phenomena = listOf(text("task"))),
+                Enunciation(actant = Actant.SELF, initiated = initiated, phenomena = listOf(intent)),
+                Enunciation(actant = computer, initiated = initiated, respondsTo = intent.id, phenomena = listOf(text("Spent", "text/plain"))),
+                Enunciation(
+                    actant = Actant.SELF,
+                    initiated = initiated,
+                    respondsTo = "c1",
+                    invocation = "judge",
+                    phenomena = listOf(
+                        text("3 judged").copy(name = "summary"),
+                        text("1: NUM\n2: LOC\n3: NUM", "text/plain").copy(perceived = false, name = "judgments"),
+                        data(redPixelPng, "image/png").copy(perceived = false, name = "pixel")
+                    )
+                )
+            )
+        )
+
+        // when
+        val turns = cogitation.toTurns(testContents, intent = { it.script }, monologue = { null }, text = { it })
+
+        // then
+        assert((turns[2] as Turn.User).parts == listOf(
+            Perceived.Result("call_1", listOf(Perceived.Text("""
+                <annie:enunciation actant="computer" name="user's computer" initiated="2026-10-24T10:15:30Z">
+                <annie:text content-type="text/plain">
+                Spent
+                </annie:text>
+                </annie:enunciation>
+                <annie:enunciation actant="self" invocation="judge" initiated="2026-10-24T10:15:30Z">
+                <annie:text name="summary">
+                3 judged
+                </annie:text>
+                <annie:text name="judgments" content-type="text/plain" length="20" lines="3" perceived="false"/>
+                <annie:data name="pixel" content-type="image/png" size="70" perceived="false"/>
+                </annie:enunciation>
+            """.trimIndent())))
+        ))
+    }
+
+    @Test
+    fun `should keep perceiving only the markup of a text not perceived once a later intent read it`() {
+        // given
+        val invoking = Phenomenon.Intent(script = "agency.invoke(\"judge\", \"judge\")", id = "call_1")
+        val reading = Phenomenon.Intent(script = "agency.readText(\"judge/judgments\")", id = "call_2")
+        val judgments = text("1: NUM", "text/plain").copy(perceived = false, name = "judgments")
+        val invoked = Cogitation(
+            constitution = Constitution("", "test-model"),
+            enunciations = listOf(
+                Enunciation(actant = Actant.SELF, initiated = initiated, phenomena = listOf(text("task"))),
+                Enunciation(actant = Actant.SELF, initiated = initiated, phenomena = listOf(invoking)),
+                Enunciation(actant = computer, initiated = initiated, respondsTo = invoking.id, phenomena = listOf(text("Spent", "text/plain"))),
+                Enunciation(actant = Actant.SELF, initiated = initiated, respondsTo = "c1", invocation = "judge", phenomena = listOf(judgments))
+            )
+        )
+        val read = invoked.copy(enunciations = invoked.enunciations + listOf(
+            Enunciation(actant = Actant.SELF, initiated = initiated, phenomena = listOf(reading)),
+            Enunciation(actant = computer, initiated = initiated, respondsTo = reading.id, phenomena = listOf(text("1: NUM", "text/plain")))
+        ))
+
+        // when
+        val before = invoked.toTurns(testContents, intent = { it.script }, monologue = { null }, text = { it })
+        val after = read.toTurns(testContents, intent = { it.script }, monologue = { null }, text = { it })
+
+        // then
+        assert(after.take(before.size).map { it.parts() } == before.map { it.parts() })
+        assert("perceived=\"false\"" in ((before.last() as Turn.User).parts.single() as Perceived.Result).parts.toString())
+        assert((after.last() as Turn.User).parts == listOf(Perceived.Result("call_2", listOf(Perceived.Text("""
+            <annie:enunciation actant="computer" name="user's computer" initiated="2026-10-24T10:15:30Z">
+            <annie:text content-type="text/plain">
+            1: NUM
+            </annie:text>
+            </annie:enunciation>
+        """.trimIndent())))))
     }
 
     @Test
@@ -225,7 +323,7 @@ class TurnsTest {
         val cogitation = Cogitation(
             constitution = Constitution("", "test-model"),
             enunciations = listOf(
-                Enunciation(actant = Actant.INVOKER, initiated = initiated, phenomena = listOf(text("draw"))),
+                Enunciation(actant = Actant.SELF, initiated = initiated, phenomena = listOf(text("draw"))),
                 Enunciation(actant = Actant.SELF, initiated = initiated, phenomena = listOf(intent)),
                 Enunciation(actant = computer, initiated = initiated, respondsTo = intent.id, phenomena = listOf(image))
             )
@@ -237,10 +335,12 @@ class TurnsTest {
         // then
         assert((turns[2] as Turn.User).parts == listOf(Perceived.Result("call_1", listOf(
             Perceived.Text("""
-                <annie:actant type="computer" name="user's computer" initiated="2026-10-24T10:15:30Z"/>
+                <annie:enunciation actant="computer" name="user's computer" initiated="2026-10-24T10:15:30Z">
                 <annie:data content-type="image/png" size="70"/>
             """.trimIndent()),
-            Perceived.Image(testContents.readBytes(image), "image/png")
+            Perceived.Image(testContents.readBytes(image), "image/png"),
+            // the element of the enunciation closed after the attachment
+            Perceived.Text("</annie:enunciation>")
         ))))
     }
 
@@ -251,7 +351,7 @@ class TurnsTest {
         val cogitation = Cogitation(
             constitution = Constitution("", "test-model"),
             enunciations = listOf(
-                Enunciation(actant = Actant.INVOKER, initiated = initiated, phenomena = listOf(text("task"))),
+                Enunciation(actant = Actant.SELF, initiated = initiated, phenomena = listOf(text("task"))),
                 Enunciation(actant = Actant.SELF, initiated = initiated, phenomena = listOf(intent)),
                 Enunciation(
                     actant = Actant(type = Actant.Type.HUMAN, name = "user"),
@@ -268,8 +368,11 @@ class TurnsTest {
         assert((turns[2] as Turn.User).parts == listOf(
             Perceived.Result("call_1", listOf(Perceived.Text(NOT_EXECUTED))),
             Perceived.Text("""
-                <annie:actant type="human" name="user" initiated="2026-10-24T10:15:30Z"/>
+                <annie:enunciation actant="human" name="user" initiated="2026-10-24T10:15:30Z">
+                <annie:text>
                 stop
+                </annie:text>
+                </annie:enunciation>
             """.trimIndent())
         ))
     }
@@ -303,16 +406,19 @@ class TurnsTest {
         assert((turns[0] as Turn.User).parts == listOf(
             Perceived.Text("""
                 <annie:cogitation depth="0"/>
-                <annie:actant type="human" name="user" initiated="2026-10-24T10:15:30Z"/>
+                <annie:enunciation actant="human" name="user" initiated="2026-10-24T10:15:30Z">
+                <annie:text>
                 what is it?
-
+                </annie:text>
                 <annie:data content-type="image/png" size="70"/>
             """.trimIndent()),
             Perceived.Image(testContents.readBytes(image), "image/png"),
             Perceived.Text("""
                 <annie:data content-type="image/jpeg" size="6"/>
-
+                <annie:text>
                 and this?
+                </annie:text>
+                </annie:enunciation>
             """.trimIndent())
         ))
     }
@@ -336,7 +442,7 @@ class TurnsTest {
         val turns = cogitation.toTurns(testContents, intent = { it.script }, monologue = { null }, text = { it })
 
         // then
-        assert((turns.single() as Turn.User).parts.last() == Perceived.Image(testContents.readBytes(image), "image/png"))
+        assert((turns.single() as Turn.User).parts.takeLast(2) == listOf(Perceived.Image(testContents.readBytes(image), "image/png"), Perceived.Text("</annie:enunciation>")))
     }
 
     @Test
@@ -361,10 +467,11 @@ class TurnsTest {
         assert((turns.single() as Turn.User).parts == listOf(
             Perceived.Text("""
                 <annie:cogitation depth="0"/>
-                <annie:actant type="computer" name="user's computer" initiated="2026-10-24T10:15:30Z"/>
+                <annie:enunciation actant="computer" name="user's computer" initiated="2026-10-24T10:15:30Z">
                 <annie:data content-type="application/pdf" size="${minimalPdf.size}"/>
             """.trimIndent()),
-            Perceived.Document(testContents.readBytes(document))
+            Perceived.Document(testContents.readBytes(document)),
+            Perceived.Text("</annie:enunciation>")
         ))
     }
 
@@ -419,7 +526,7 @@ class TurnsTest {
         val cogitation = Cogitation(
             constitution = Constitution("", "test-model"),
             enunciations = listOf(
-                Enunciation(actant = Actant.INVOKER, initiated = initiated, phenomena = listOf(text("compute"))),
+                Enunciation(actant = Actant.SELF, initiated = initiated, phenomena = listOf(text("compute"))),
                 Enunciation(
                     actant = Actant.SELF,
                     initiated = initiated,
@@ -433,7 +540,7 @@ class TurnsTest {
                     phenomena = listOf(text("The answer is 42.")),
                     inference = inference
                 ),
-                Enunciation(actant = Actant.INVOKER, initiated = initiated, phenomena = listOf(text("and twice that?")))
+                Enunciation(actant = Actant.SELF, initiated = initiated, phenomena = listOf(text("and twice that?")))
             )
         )
 
@@ -445,7 +552,7 @@ class TurnsTest {
         assert((turns[1] as Turn.Assistant).parts == listOf("<thought>", "Computing it.", "6 * 7"))
         assert(turns[2] is Turn.User)
         assert((turns[3] as Turn.Assistant).parts == listOf("The answer is 42."))
-        assert(((turns[4] as Turn.User).parts.single() as Perceived.Text).text.endsWith("\nand twice that?"))
+        assert(((turns[4] as Turn.User).parts.single() as Perceived.Text).text.endsWith("\nand twice that?\n</annie:text>\n</annie:enunciation>"))
     }
 
     @Test
@@ -455,7 +562,7 @@ class TurnsTest {
         val cogitation = Cogitation(
             constitution = Constitution("", "test-model"),
             enunciations = listOf(
-                Enunciation(actant = Actant.INVOKER, initiated = initiated, phenomena = listOf(text("compute"))),
+                Enunciation(actant = Actant.SELF, initiated = initiated, phenomena = listOf(text("compute"))),
                 Enunciation(actant = Actant.SELF, initiated = initiated, phenomena = listOf(intent)),
                 Enunciation(actant = Actant.SELF, initiated = initiated, phenomena = listOf(text("42")))
             )
@@ -468,7 +575,7 @@ class TurnsTest {
         assert(turns.size == 3)
         assert((turns[1] as Turn.Assistant).parts == listOf("agency.enunciate(\"42\")"))
         val result = (turns[2] as Turn.User).parts.single() as Perceived.Result
-        assert((result.parts.single() as Perceived.Text).text.endsWith("\n42"))
+        assert((result.parts.single() as Perceived.Text).text.endsWith("\n42\n</annie:text>\n</annie:enunciation>"))
     }
 
 
@@ -481,7 +588,7 @@ class TurnsTest {
         val cogitation = Cogitation(
             constitution = Constitution("", "test-model"),
             enunciations = listOf(
-                Enunciation(actant = Actant.INVOKER, initiated = initiated, phenomena = listOf(text("task"))),
+                Enunciation(actant = Actant.SELF, initiated = initiated, phenomena = listOf(text("task"))),
                 Enunciation(actant = Actant.SELF, initiated = initiated, phenomena = listOf(intent)),
                 Enunciation(
                     actant = computer,
@@ -498,13 +605,43 @@ class TurnsTest {
         // then
         val result = (turns[2] as Turn.User).parts.single() as Perceived.Result
         assert(result.parts == listOf(Perceived.Text(
-            "<annie:actant type=\"computer\" name=\"user's computer\" initiated=\"2026-10-24T10:15:30Z\"/>\n" +
-                "<annie:text content-type=\"text/plain\"/>\nshort\n\n" +
-                "<annie:text content-type=\"text/plain\"/>\n" + long.take(30_000) +
+            "<annie:enunciation actant=\"computer\" name=\"user's computer\" initiated=\"2026-10-24T10:15:30Z\">\n" +
+                "<annie:text content-type=\"text/plain\">\nshort\n</annie:text>\n" +
+                "<annie:text content-type=\"text/plain\">\n" + long.take(30_000) +
                 "\n… 9 more characters omitted, of 3001 lines, read by " +
                 "`metacognition.readText(metacognition.cogitation().enunciations[2].phenomena[1], 3001..3001)` in a Kotlin script, " +
-                "once you use the `metacognition` skill"
+                "once you use the `metacognition` skill\n</annie:text>\n</annie:enunciation>"
         )))
+    }
+
+    @Test
+    fun `should cut text of tool result before a character of two code units the cut falls within`() {
+        // given
+        val intent = Phenomenon.Intent(script = "reviews", id = "call_1")
+        // the surrogate pair of the emoji taking the code units 29,999 and 30,000, the cut falling between them
+        val long = "a".repeat(29_999) + "😁" + "b".repeat(10)
+        val cogitation = Cogitation(
+            constitution = Constitution("", "test-model"),
+            enunciations = listOf(
+                Enunciation(actant = Actant.SELF, initiated = initiated, phenomena = listOf(text("task"))),
+                Enunciation(actant = Actant.SELF, initiated = initiated, phenomena = listOf(intent)),
+                Enunciation(
+                    actant = computer,
+                    initiated = initiated,
+                    respondsTo = intent.id,
+                    phenomena = listOf(text(long, "text/plain"))
+                )
+            )
+        )
+
+        // when
+        val turns = cogitation.toTurns(testContents, intent = { it.script }, monologue = { null }, text = { it })
+
+        // then
+        val result = (turns[2] as Turn.User).parts.single() as Perceived.Result
+        val perceived = (result.parts.single() as Perceived.Text).text
+        assert(perceived.none { it.isSurrogate() })
+        assert("\n" + "a".repeat(29_999) + "\n… 12 more characters omitted, of 1 lines, " in perceived)
     }
 
     @Test
@@ -513,14 +650,14 @@ class TurnsTest {
         val task = "a".repeat(40_000)
         val cogitation = Cogitation(
             constitution = Constitution("", "test-model"),
-            enunciations = listOf(Enunciation(actant = Actant.INVOKER, initiated = initiated, phenomena = listOf(text(task))))
+            enunciations = listOf(Enunciation(actant = Actant.SELF, initiated = initiated, phenomena = listOf(text(task))))
         )
 
         // when
         val turns = cogitation.toTurns(testContents, intent = { it.script }, monologue = { null }, text = { it })
 
         // then
-        assert(((turns.single() as Turn.User).parts.single() as Perceived.Text).text.endsWith(task))
+        assert(((turns.single() as Turn.User).parts.single() as Perceived.Text).text.endsWith("$task\n</annie:text>\n</annie:enunciation>"))
     }
 
 }
@@ -534,3 +671,9 @@ val redPixelPng: ByteArray = Base64.decode(redPixelPngBase64)
 
 /** Bytes detected as a PDF, never parsed by the harness. */
 val minimalPdf: ByteArray = "%PDF-1.7\n%%EOF\n".encodeToByteArray()
+
+/** The parts of this turn, as turns are not compared by their parts. */
+private fun Turn<*>.parts(): List<Any?> = when (this) {
+    is Turn.User -> parts
+    is Turn.Assistant<*> -> parts
+}
