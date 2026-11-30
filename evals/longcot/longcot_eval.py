@@ -230,8 +230,9 @@ def run(args):
         "commit": subprocess.run(
             ["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True
         ).stdout.strip(),
+        # the whole repository, as the modules have their own src, the recordings being ignored by git
         "dirty": bool(subprocess.run(
-            ["git", "status", "--porcelain", "src"], cwd=ROOT, capture_output=True, text=True
+            ["git", "status", "--porcelain"], cwd=ROOT, capture_output=True, text=True
         ).stdout.strip()),
         "set": set_name,
         "repeats": args.repeats,

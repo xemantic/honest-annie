@@ -22,7 +22,7 @@ A recursive self-modifying harness for scientific research
 - It acts only through Kotlin Script: natural language appears in its monologue, its comments, the strings it enunciates or passes on,
   and in the text it answers with, when it calls no tool.
 - It uses a single tool, executing a Kotlin script, whose API the system prompt documents, instead of a tool for each action
-- The script evaluates to what Annie needs to perceive, and enunciates what its invoker needs to know
+- The script evaluates to, or enunciates, what Annie needs to perceive, and rests, by `agency.rest()`, with what its invoker needs to know
 - The script is technically compiled, which ensures formal analysis before evaluation
 - The script can call Annie recursively (RLM)
 - The recursive results are delivered asynchronously

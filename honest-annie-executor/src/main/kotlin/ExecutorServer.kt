@@ -170,8 +170,8 @@ class ExecutorServer(
         executor: ScriptExecutor,
         context: IntentContext
     ): ExecutorResponse {
-        val (result, output, invoked, contents, skills) = executor.execute(request.intent, context)
-        return ExecutorResponse.Executed(request.id, result, output, invoked, contents, skills)
+        val (result, output, invoked, contents, skills, rests) = executor.execute(request.intent, context)
+        return ExecutorResponse.Executed(request.id, result, output, invoked, contents, skills, rests)
     }
 
 }

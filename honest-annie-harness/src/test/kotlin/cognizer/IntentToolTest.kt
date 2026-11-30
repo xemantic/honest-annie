@@ -42,7 +42,6 @@ class IntentToolTest {
              "script": {"type": "string", "description": "The raw source of the script, executed after the edits: of Kotlin, starting with its imports, coded against the API of the constitution, or of the `language` given."},
              "language": {"type": "string", "enum": ["kotlin", "bash", "python"], "description": "The language of the script, `kotlin` when omitted."},
              "timeout": {"type": "number", "description": "Seconds after which the script is cancelled: by default never, but for bash after 60. A bash process is destroyed, while Kotlin or Python code blocking its thread, rather than suspending, runs to its end, and the next calls wait for it."},
-             "perceive": {"type": "boolean", "description": "Whether you perceive the result of the call, `true` when omitted. `false` when what the script evaluates to, prints or enunciates, or the outcomes of the cogitations it invokes, is your whole answer: it becomes your output, never perceived by you, ending your cogitation, unless the call fails, which you perceive."},
              "edits": {"type": "array",
                "description": "Edits of files, applied in their order before the script, all of them or none, each to the file as the edits before it left it: the code of any language written as it is, never escaped for Kotlin.",
                "items": {
@@ -65,7 +64,7 @@ class IntentToolTest {
         val names = IntentTool.properties.keys.toList()
 
         // then
-        assert(names == listOf("repl", "edits", "language", "script", "timeout", "perceive"))
+        assert(names == listOf("repl", "edits", "language", "script", "timeout"))
     }
 
     @Test
@@ -76,15 +75,14 @@ class IntentToolTest {
             edits = listOf(Edit(path = "a.txt", new = "a")),
             language = Phenomenon.Intent.Language.BASH,
             script = "cat a.txt",
-            timeout = 30.seconds,
-            perceive = false
+            timeout = 30.seconds
         )
 
         // when
         val names = IntentTool.input(intent).keys.toList()
 
         // then
-        assert(names == listOf("repl", "edits", "language", "script", "timeout", "perceive"))
+        assert(names == listOf("repl", "edits", "language", "script", "timeout"))
     }
 
     @Test
@@ -93,31 +91,10 @@ class IntentToolTest {
         val intent = IntentTool.intent("execute", """{"script": "print(1)", "language": "python", "timeout": 1.5}""")
 
         // then
-        assert(intent is Phenomenon.Intent
+        assert(intent is Intent
                 && intent.script == "print(1)"
                 && intent.language == Phenomenon.Intent.Language.PYTHON
                 && intent.timeout == 1500.milliseconds)
-    }
-
-    @Test
-    fun `should express intent not perceived only when the call tells so`() {
-        // when
-        val unperceived = IntentTool.intent("execute", """{"script": "6 * 7", "perceive": false}""")
-        val perceived = IntentTool.intent("execute", """{"script": "6 * 7"}""")
-
-        // then
-        assert(unperceived is Phenomenon.Intent && !unperceived.perceive)
-        assert(perceived is Phenomenon.Intent && perceived.perceive)
-        assert(IntentTool.input(perceived as Phenomenon.Intent) == mapOf("script" to "6 * 7"))
-    }
-
-    @Test
-    fun `should impede call of perceive which is not a boolean, executing nothing`() {
-        // when
-        val impediment = IntentTool.intent("execute", """{"script": "6 * 7", "perceive": "no"}""")
-
-        // then
-        assert(impediment is Phenomenon.Impediment && "perceive" in impediment.reason)
     }
 
     @Test
@@ -126,7 +103,7 @@ class IntentToolTest {
         val intent = IntentTool.intent("execute", """{"script": "6 * 7"}""")
 
         // then
-        assert(intent is Phenomenon.Intent && intent.language == Phenomenon.Intent.Language.KOTLIN && intent.timeout == null)
+        assert(intent is Intent && intent.language == Phenomenon.Intent.Language.KOTLIN && intent.timeout == null)
     }
 
     @Test
@@ -135,7 +112,7 @@ class IntentToolTest {
         val intent = IntentTool.intent("execute", """{"script": "ls", "language": "Bash", "timeout": "30"}""")
 
         // then
-        assert(intent is Phenomenon.Intent && intent.language == Phenomenon.Intent.Language.BASH && intent.timeout == 30.seconds)
+        assert(intent is Intent && intent.language == Phenomenon.Intent.Language.BASH && intent.timeout == 30.seconds)
     }
 
     @Test
@@ -144,7 +121,7 @@ class IntentToolTest {
         val intent = IntentTool.intent("execute", """{"code": "print(1)", "language": "python"}""")
 
         // then
-        assert(intent is Phenomenon.Intent && intent.script == "print(1)" && intent.language == Phenomenon.Intent.Language.PYTHON)
+        assert(intent is Intent && intent.script == "print(1)" && intent.language == Phenomenon.Intent.Language.PYTHON)
     }
 
     @Test
@@ -190,7 +167,7 @@ class IntentToolTest {
         val intent = IntentTool.intent("execute", """{"repl": " scratch ", "script": "nvidia-smi", "language": "bash"}""")
 
         // then
-        assert(intent is Phenomenon.Intent && intent.repl == "scratch")
+        assert(intent is Intent && intent.repl == "scratch")
     }
 
     @Test

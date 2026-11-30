@@ -166,7 +166,7 @@ fun main(args: Array<String>) {
                     printed.replace(text.toString(), "Text(text=${contents.readText(text)}, contentType=${text.contentType})")
                 }
             })
-            output.phenomena.any { it is Phenomenon.Impediment }
+            output.phenomena.any { it is Impediment }
         }
     } }
     if (impeded) exitProcess(1)

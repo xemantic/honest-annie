@@ -44,6 +44,7 @@ import kotlin.io.path.readText
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertFailsWith
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
@@ -63,7 +64,7 @@ class ExecutorProcessTest {
 
     private val cogitation = Cogitation(
         constitution = Constitution("Be honest", "test-model"),
-        enunciations = listOf(Enunciation(actant = Actant.INVOKER, phenomena = listOf(image))),
+        enunciations = listOf(Enunciation(actant = Actant.SELF, phenomena = listOf(image))),
         depth = 1,
         skills = listOf("http", "metacognition", "python"),
         usedSkills = listOf("metacognition", "python")
@@ -84,18 +85,21 @@ class ExecutorProcessTest {
 
         // when
         val result = session.execute(
-            "\"${'$'}{ProcessHandle.current().pid() != ${ProcessHandle.current().pid()}L} ${'$'}{metacognition.cogitation().depth}\"").result
+            $$"\"${ProcessHandle.current().pid() != $${
+                ProcessHandle.current().pid()
+            }L} ${metacognition.cogitation().depth}\""
+        ).output
 
         // then
-        assert(result == listOf(text("true 1", "text/plain")))
+        assert(result == listOf(text("true 1")))
     }
 
     @Test
     fun `should destroy the processes the intents left running once closed`() = test {
         // given
         val computer = ExecutorProcess()
-        val executed = computer.repl().execute("ProcessBuilder(\"sleep\", \"600\").start().pid()")
-        val pid = executed.contents.getValue((executed.result.single() as Phenomenon.Text).ref).decodeToString().toLong()
+        (val output, val contents) = computer.repl().execute("ProcessBuilder(\"sleep\", \"600\").start().pid()")
+        val pid = contents.getValue((output.single() as Phenomenon.Text).ref).decodeToString().toLong()
         val process = ProcessHandle.of(pid).orElseThrow()
 
         // when
@@ -124,16 +128,16 @@ class ExecutorProcessTest {
         val session = executor.repl()
 
         // when
-        val unasked = session.execute(Phenomenon.Intent(script = "6 * 7"), recording).result
+        val unasked = session.execute(Phenomenon.Intent(script = "6 * 7"), recording).output
         val unaskedRecalls = recalled.toList()
         val asked = session.execute(
             Phenomenon.Intent(script = "\"${'$'}{metacognition.cogitation().depth} ${'$'}{metacognition.ancestorCogitations().map { it.depth }}\""), recording
-        ).result
+        ).output
 
         // then
-        assert(unasked == listOf(text("42", "text/plain")))
+        assert(unasked == listOf(text("42")))
         assert(unaskedRecalls.isEmpty())
-        assert(asked == listOf(text("1 [0]", "text/plain")))
+        assert(asked == listOf(text("1 [0]")))
         assert(recalled == listOf("cogitation", "ancestors"))
     }
 
@@ -155,10 +159,10 @@ class ExecutorProcessTest {
         val session = executor.repl()
 
         // when
-        val result = session.execute("metacognition.readBytes(metacognition.cogitation().enunciations[0].phenomena[0]).sum()").result
+        val result = session.execute("metacognition.readBytes(metacognition.cogitation().enunciations[0].phenomena[0]).sum()").output
 
         // then
-        assert(result == listOf(text("6", "text/plain")))
+        assert(result == listOf(text("6")))
     }
 
     @Test
@@ -167,7 +171,7 @@ class ExecutorProcessTest {
         val executed = executor.repl().execute("agency.enunciate(byteArrayOf(4, 2), \"image/png\")\n\"value\"")
 
         // then
-        assert(executed.text(executed.result.single()) == "value")
+        assert(executed.text(executed.output.last()) == "value")
         assert(executed.contents.getValue(data(byteArrayOf(4, 2), "image/png").ref).contentEquals(byteArrayOf(4, 2)))
     }
 
@@ -181,7 +185,7 @@ class ExecutorProcessTest {
             agency.enunciate("first")
             agency.enunciate(byteArrayOf(4, 2), "image/png")
             agency.impede("stuck")
-            agency.invoke("Count", agency.constitution.altered("Be brief", "Briefer counting"))
+            agency.invoke("Count", "Count", agency.constitution.altered("Be brief", "Briefer counting"))
             """.trimIndent())
 
         // then
@@ -202,11 +206,11 @@ class ExecutorProcessTest {
 
         // when
         val result = executor.repl().execute(
-            Phenomenon.Intent(edits = listOf(Edit(path = file.toString(), new = "x = 1\n")), script = "Path(\"$file\").readText()")).result
+            Phenomenon.Intent(edits = listOf(Edit(path = file.toString(), new = "x = 1\n")), script = "Path(\"$file\").readText()")).output
 
         // then
         assert(file.readText() == "x = 1\n")
-        assert(result.last() == text("x = 1\n", "text/plain"))
+        assert(result.last() == text("x = 1\n"))
     }
 
     @Test
@@ -232,15 +236,15 @@ class ExecutorProcessTest {
 
         // when
         session.execute("val answer = 42")
-        val same = session.execute("answer").result
+        val same = session.execute("answer").output
         val apart = other.execute("answer").result
         session.close()
-        val reopened = executor.repl().execute("6 * 7").result
+        val reopened = executor.repl().execute("6 * 7").output
 
         // then
-        assert(same == listOf(text("42", "text/plain")))
-        assert(apart.single() is Phenomenon.Impediment)
-        assert(reopened == listOf(text("42", "text/plain")))
+        assert(same == listOf(text("42")))
+        assert(apart.single() is Impediment)
+        assert(reopened == listOf(text("42")))
     }
 
     @Test
@@ -251,10 +255,10 @@ class ExecutorProcessTest {
             println("printed by a script")
             java.io.FileOutputStream(java.io.FileDescriptor.out).apply { write("printed without a line feed".toByteArray()); flush() }
             6 * 7
-            """.trimIndent()).result
+            """.trimIndent()).output
 
         // then
-        assert(result == listOf(text("42", "text/plain")))
+        assert(result == listOf(text("42")))
     }
 
     // suspending in delay, as a cancelled intent blocking the thread of its session, e.g. in Thread.sleep, is not interrupted
@@ -269,14 +273,14 @@ class ExecutorProcessTest {
             val slow = async {
                 session.execute("Path(\"$started\").writeText(\"\")\ndelay(600_000)")
             }
-            while (!started.exists()) delay(10)
+            while (!started.exists()) delay(10.milliseconds)
             slow.cancel()
         }
         // the intents of a session execute one after another, so this one waits until the slow one is cancelled
-        val next = session.execute("6 * 7").result
+        val next = session.execute("6 * 7").output
 
         // then
-        assert(next == listOf(text("42", "text/plain")))
+        assert(next == listOf(text("42")))
     }
 
     @Test

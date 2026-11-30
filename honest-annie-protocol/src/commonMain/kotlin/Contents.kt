@@ -18,6 +18,9 @@
 
 package com.xemantic.annie
 
+import dev.whyoleg.cryptography.CryptographyProvider
+import dev.whyoleg.cryptography.algorithms.SHA256
+
 /**
  * The content of the texts, data, monologues and skills of cogitations, see [Phenomenon.Text], [Phenomenon.Data], [Phenomenon.Monologue] and [Phenomenon.Skill],
  * addressed by its ref, the SHA-256 of the content, see [refOf], so that the same content is kept once,
@@ -40,7 +43,9 @@ interface Contents {
 /** The ref of the [content], `sha256:` followed by the hexadecimal SHA-256 of it. */
 fun refOf(content: ByteArray): String = "sha256:${sha256(content).toHexString()}"
 
-internal expect fun sha256(content: ByteArray): ByteArray
+private val hasher = CryptographyProvider.Default.get(SHA256).hasher()
+
+internal fun sha256(content: ByteArray): ByteArray = hasher.hashBlocking(content)
 
 /** The [Phenomenon.Text] of the [text], whose content is kept. */
 fun Contents.text(text: String, contentType: String = "text/markdown"): Phenomenon.Text =
@@ -94,10 +99,10 @@ private fun Contents.required(ref: String): ByteArray =
 
 /** The ref of the content of this phenomenon, see [Contents], `null` when it carries its content itself, e.g. an intent. */
 val Phenomenon.ref: String? get() = when (this) {
-    is Phenomenon.Text -> ref
-    is Phenomenon.Data -> ref
-    is Phenomenon.Monologue -> ref
-    is Phenomenon.Skill -> ref
+    is Text -> ref
+    is Data -> ref
+    is Monologue -> ref
+    is Skill -> ref
     else -> null
 }
 
@@ -107,25 +112,25 @@ val Phenomenon.ref: String? get() = when (this) {
  */
 fun Phenomenon.textOf(content: ByteArray?, lines: List<IntRange> = emptyList()): String {
     val text = when (this) {
-        is Phenomenon.Text -> checkNotNull(content) { "No content of $ref" }.decodeToString()
-        is Phenomenon.Monologue -> checkNotNull(content) { "No content of $ref" }.decodeToString()
-        is Phenomenon.Skill -> checkNotNull(content) { "No content of $ref" }.decodeToString()
-        is Phenomenon.Data -> try {
+        is Text -> checkNotNull(content) { "No content of $ref" }.decodeToString()
+        is Monologue -> checkNotNull(content) { "No content of $ref" }.decodeToString()
+        is Skill -> checkNotNull(content) { "No content of $ref" }.decodeToString()
+        is Data -> try {
             checkNotNull(content) { "No content of $ref" }.decodeToString(throwOnInvalidSequence = true)
         } catch (e: CharacterCodingException) {
             throw IllegalArgumentException(
                 "The data of $contentType, $size bytes, is no UTF-8 text, read its bytes with metacognition.readBytes", e
             )
         }
-        is Phenomenon.Intent -> script
-        is Phenomenon.Impediment -> reason
+        is Intent -> script
+        is Impediment -> reason
     }
     return if (lines.isEmpty()) text else text.selectLines(lines)
 }
 
 /** The content of this phenomenon as bytes, see [Metacognition.readBytes], given the [content] of its [ref], if it has one. */
 fun Phenomenon.bytesOf(content: ByteArray?): ByteArray = when (this) {
-    is Phenomenon.Text, is Phenomenon.Data, is Phenomenon.Monologue, is Phenomenon.Skill -> checkNotNull(content) { "No content of $ref" }
+    is Text, is Data, is Monologue, is Skill -> checkNotNull(content) { "No content of $ref" }
     else -> textOf(null).encodeToByteArray()
 }
 

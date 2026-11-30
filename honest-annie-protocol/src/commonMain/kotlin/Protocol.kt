@@ -188,7 +188,7 @@ sealed interface ExecutorResponse {
 
     /**
      * The [result] of the intent, see [ScriptExecutor.execute], its [output], the cogitations it [invoked],
-     * the [contents] of the texts and data of the [result] and the [output], and the [skills] it loaded, see [ExecutedIntent].
+     * the [contents] of the texts and data of the [result] and the [output], the [skills] it loaded, and whether it [rests], see [ExecutedIntent].
      */
     @Serializable
     data class Executed(
@@ -197,13 +197,14 @@ sealed interface ExecutorResponse {
         val output: List<Phenomenon> = emptyList(),
         val invoked: List<Invocation> = emptyList(),
         val contents: Map<String, @Serializable(with = Base64Serializer::class) ByteArray> = emptyMap(),
-        val skills: List<String> = emptyList()
+        val skills: List<String> = emptyList(),
+        val rests: Boolean = false
     ) : ExecutorResponse {
         override fun equals(other: Any?): Boolean = other is Executed && id == other.id && result == other.result
                 && output == other.output && invoked == other.invoked && contents.keys == other.contents.keys
                 && contents.all { (ref, content) -> content.contentEquals(other.contents[ref]) }
-                && skills == other.skills
-        override fun hashCode(): Int = listOf(id, result, output, invoked, contents.keys, skills).hashCode()
+                && skills == other.skills && rests == other.rests
+        override fun hashCode(): Int = listOf(id, result, output, invoked, contents.keys, skills, rests).hashCode()
     }
 
     /** The executor failed to execute the intent, for the [reason], e.g. its session failing to start. */
@@ -254,13 +255,14 @@ private fun String.message(): String? =
     if (MESSAGE_SEPARATOR in this) substringAfterLast(MESSAGE_SEPARATOR).trimEnd('\r') else null
 
 /**
- * The invocation of a cogitation, see [Agency.invoke], made by the agency of the executor of a cogitation under the [current] constitution, in the [currentRepl]:
+ * The invocation of a cogitation of the [name], see [Agency.invoke], made by the agency of the executor of a cogitation under the [current] constitution, in the [currentRepl]:
  * on a new [Computer] of the [computer] type, in its `default` REPL, unless another [repl] than the current one is given,
  * or on the computer of the invoker, in the [repl] given,
  * the [constitution] and the [repl] being `null` in the invocation when they are the current ones,
  * able to load the [skills], or the ones of the invoker when `null`, and using the ones of [use] from the start.
  */
 fun invocation(
+    name: String,
     prompt: String,
     constitution: Constitution,
     current: Constitution?,
@@ -272,6 +274,7 @@ fun invocation(
     use: List<String> = emptyList()
 ): Invocation = Invocation(
     id = randomId(),
+    name = name,
     prompt = prompt,
     constitution = constitution.takeUnless { current != null && it.id == current.id },
     computer = computer?.let { Computer(type = it) },

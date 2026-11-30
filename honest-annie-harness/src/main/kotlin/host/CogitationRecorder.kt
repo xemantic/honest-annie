@@ -18,6 +18,8 @@
 
 package com.xemantic.annie.harness.host
 
+import com.xemantic.annie.invoke
+import com.xemantic.annie.unaryPlus
 import com.xemantic.annie.Cogitation
 import com.xemantic.annie.Constitution
 import com.xemantic.annie.id
@@ -134,8 +136,8 @@ class CogitationRecorder(
     }
 
     private fun inferencesJson(total: Totals) = buildString {
-        append("{\n  \"inferences\": [")
-        append(inferences.joinToString(separator = ",", postfix = if (inferences.isEmpty()) "" else "\n  ") { [label, enunciation] ->
+        +"{\n  \"inferences\": ["
+        +inferences.joinToString(separator = ",", postfix = if (inferences.isEmpty()) "" else "\n  ") { [label, enunciation] ->
             val inference = enunciation.inference!!
             """
             |
@@ -150,12 +152,12 @@ class CogitationRecorder(
             |      "stop": ${inference.stop?.let { "{\"kind\": \"${it.kind.name.lowercase()}\", \"reason\": ${it.reason.json()}${it.category?.let { category -> ", \"category\": ${category.json()}" } ?: ""}}" } ?: "null"}
             |    }
             """.trimMargin().trimEnd()
-        })
-        append("],\n  \"invoked\": {")
-        append(invoked.entries.joinToString(separator = ",", postfix = if (invoked.isEmpty()) "" else "\n  ") { (name, totals) ->
+        }
+        +"],\n  \"invoked\": {"
+        +invoked.entries.joinToString(separator = ",", postfix = if (invoked.isEmpty()) "" else "\n  ") { (name, totals) ->
             "\n    ${name.json()}: ${totals.json()}"
-        })
-        append("},\n  \"total\": ${total.json()}\n}\n")
+        }
+        +"},\n  \"total\": ${total.json()}\n}\n"
     }
 
     /**
@@ -188,14 +190,16 @@ class CogitationRecorder(
             }
         }
         dir.resolve("constitution.md").writeText(cogitation.constitution.text)
-        index.append("# Cogitation started at ${started ?: "-"}\n\n")
         val constitution = cogitation.constitution
-        index.append("[constitution](constitution.md) `${constitution.id}` meant for ${constitution.model}")
-        constitution.alters?.let { index.append(", altering `$it`") }
-        constitution.reason?.let { index.append(": $it") }
-        index.append("\n\n")
-        index.append("| # | actant | initiated | duration | phenomena | inference |\n")
-        index.append("|---|--------|-----------|----------|-----------|-----------|\n")
+        index {
+            +"# Cogitation started at ${started ?: "-"}\n\n"
+            +"[constitution](constitution.md) `${constitution.id}` meant for ${constitution.model}"
+            constitution.alters?.let { +", altering `$it`" }
+            constitution.reason?.let { +": $it" }
+            +"\n\n"
+            +"| # | actant | initiated | duration | phenomena | inference |\n"
+            +"|---|--------|-----------|----------|-----------|-----------|\n"
+        }
         return dir
     }
 
@@ -207,7 +211,7 @@ class CogitationRecorder(
         val width = enunciation.phenomena.size.toString().length
         val files = enunciation.phenomena.mapIndexed { index, phenomenon ->
             val position = "$label-${(index + 1).toString().padStart(width, '0')}"
-            if (phenomenon is Phenomenon.Intent && !discarded) requests[phenomenon.id] = position
+            if (phenomenon is Intent && !discarded) requests[phenomenon.id] = position
             val [kind, extension] = phenomenon.toFile()
             val content = contents.readBytes(phenomenon)
             val count = kinds.merge(kind, 1, Int::plus)!!
@@ -219,18 +223,18 @@ class CogitationRecorder(
                 dir.resolve(editsFile).writeText(edits.json())
                 " [edits]($editsFile)"
             } ?: ""
-            // the result of an intent not perceived is the output, see Phenomenon.Intent.perceive
-            val unperceived = if ((phenomenon as? Phenomenon.Intent)?.perceive == false) " not perceived" else ""
+            // perceived by the cognizer only as its markup, see Phenomenon.Text.perceived
+            val unperceived = if ((phenomenon as? Text)?.perceived == false || (phenomenon as? Data)?.perceived == false) " not perceived" else ""
             "[$kind$suffix]($file)$edits$unperceived"
         }
         val responding = enunciation.respondsTo?.let { id ->
             requests[id]?.let { " ↩ $it" } ?: " ↩ `$id`"
         } ?: ""
-        index.append(
-            "| $label | ${actant.type.name.lowercase()} `${actant.name}`$responding " +
+        index {
+            +("| $label | ${actant.type.name.lowercase()} `${actant.name}`$responding " +
                     "| ${enunciation.initiated} | ${enunciation.duration} | ${files.joinToString(" ")} " +
-                    "| ${enunciation.inference?.let { "`${it.model}` by ${it.provider}${it.constitution?.let { constitution -> " under `${constitution.take(12)}`" } ?: ""}: ${it.tokensDescription()}${it.stopDescription()}" } ?: ""} |\n"
-        )
+                    "| ${enunciation.inference?.let { "`${it.model}` by ${it.provider}${it.constitution?.let { constitution -> " under `${constitution.take(12)}`" } ?: ""}: ${it.tokensDescription()}${it.stopDescription()}" } ?: ""} |\n")
+        }
     }
 
 }

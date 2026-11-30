@@ -31,15 +31,19 @@ operator fun Cogitation.plus(enunciation: Enunciation): Cogitation = copy(
 )
 
 /**
- * Whether this is the output of its cogitation, addressed to its invoker:
- * enunciated by [Actant.SELF], not responding to anything, e.g. to an intent, or as the outcome of an invoked cogitation, and expressing no intent, but something else than a monologue,
- * e.g. what an intent enunciates through its agency, or the text of an inference answering without an intent,
- * unless the inference also expressed a tool call which could not be executed, as an impediment, see `IntentTool`.
+ * The enunciations of this cogitation addressed to its invoker once it rests, see `Agency.rest`: the last ones resting it in a row, see [Enunciation.rests],
+ * e.g. what the intent resting it enunciated, or the text of the inference answering without an intent,
+ * and never what an earlier intent enunciated, perceived only by the cogitation itself.
+ * None, when its last intent rests it only once the cogitations it invoked rest, having enunciated nothing itself.
  */
-val Enunciation.isOutput: Boolean get() = actant == Actant.SELF && respondsTo == null
-        && phenomena.none { it is Phenomenon.Intent } && phenomena.any { it !is Phenomenon.Monologue }
-        && (inference == null || phenomena.none { it is Phenomenon.Impediment })
+val Cogitation.outputEnunciations: List<Enunciation> get() {
+    // from its last intent, as an intent resting with the outcomes of the cogitations it invoked may enunciate nothing
+    val step = enunciations.drop(enunciations.indexOfLast { enunciation -> enunciation.phenomena.any { it is Intent } }.coerceAtLeast(0))
+    val end = step.indexOfLast { it.rests }
+    val start = step.take(end + 1).indexOfLast { !it.rests } + 1
+    return step.subList(start, end + 1)
+}
 
-/** The phenomena of every [isOutput] of this cogitation, in their order, without the monologues. */
-val Cogitation.output: List<Phenomenon> get() = enunciations.filter { it.isOutput }.flatMap { it.phenomena }
-    .filter { it !is Phenomenon.Monologue }
+/** The phenomena of the [outputEnunciations] of this cogitation, in their order, without the monologues, and an intent cut short. */
+val Cogitation.output: List<Phenomenon> get() = outputEnunciations.flatMap { it.phenomena }
+    .filter { it !is Monologue && it !is Intent }

@@ -40,7 +40,7 @@ class CognitionSerializationTest {
         constitution = Constitution("Be honest", "test-model"),
         enunciations = listOf(
             Enunciation(
-                actant = Actant.INVOKER,
+                actant = Actant.SELF,
                 initiated = initiated,
                 phenomena = listOf(
                     Phenomenon.Text(ref = "sha256:01", length = 15, lines = 1),

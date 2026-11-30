@@ -53,18 +53,18 @@ class LocalComputersTest {
     @Test
     fun `should unfold a tree of cogitations whose intents execute on a computer of an executor process`() = test {
         // given
-        val cognizer = Cognizer { cogitation ->
-            val prompt = cogitation.enunciations.first().phenomena.single() as Phenomenon.Text
+        val cognizer = Cognizer { (val enunciations, val depth) ->
+            val prompt = enunciations.first().phenomena.single() as Phenomenon.Text
             Cognized(listOf(
                 when {
-                    cogitation.depth > 0 -> text("echo: ${prompt.content}")
-                    cogitation.enunciations.size == 1 -> Phenomenon.Intent(script = "agency.invoke(\"sub\")")
+                    depth > 0 -> text("echo: ${prompt.content}")
+                    enunciations.size == 1 -> Phenomenon.Intent(script = "agency.invoke(\"sub\", \"sub\")")
                     // the task, the intent invoking, the response to the intent, and the one to the invocation
-                    cogitation.enunciations.size == 4 -> Phenomenon.Intent(
-                        script = "agency.enunciate(\"got: \" + metacognition.readText(metacognition.cogitation().enunciations[3].phenomena.single()))"
+                    enunciations.size == 4 -> Phenomenon.Intent(
+                        script = "agency.enunciate(\"got: \" + metacognition.readText(metacognition.cogitation().enunciations[3].phenomena.single()))\nagency.rest()"
                     )
                     // answering, so that the cogitation rests, rather than inferring again and again
-                    else -> text("unexpected: ${cogitation.enunciations.last().phenomena}")
+                    else -> text("unexpected: ${enunciations.last().phenomena}")
                 }
             ))
         }

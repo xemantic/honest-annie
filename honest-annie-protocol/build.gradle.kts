@@ -23,6 +23,9 @@ kotlin {
                 api(project(":honest-annie-api"))
                 // the files of Agency.read and of the edits
                 implementation(libs.kotlinx.io.core)
+                // the SHA-256 of the refs of the contents, by the cryptography of each platform
+                implementation(libs.cryptography.core)
+                implementation(libs.cryptography.provider.optimal)
             }
         }
 

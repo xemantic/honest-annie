@@ -99,7 +99,7 @@ class ScriptExecutorTest {
     }
 
     @Test
-    fun `should return value excluding invoked cogitations and enunciated output`() = runTest(timeout = 5.minutes) {
+    fun `should enunciate value after what the intent enunciated, apart from the cogitations it invoked`() = runTest(timeout = 5.minutes) {
         // given
         val metacognition = TestMetacognition()
 
@@ -107,7 +107,7 @@ class ScriptExecutorTest {
         val executed = executor.execute(
             """
             agency.enunciate("first")
-            agency.invoke("sub")
+            agency.invoke("sub", "sub")
             agency.enunciate(byteArrayOf(4, 2), "image/png")
             agency.impede("stuck")
             42
@@ -116,24 +116,226 @@ class ScriptExecutorTest {
         )
 
         // then
-        assert(executed.result == listOf(text("42", "text/plain")))
+        assert(executed.result.isEmpty())
         assert(executed.invoked.single().prompt == "sub")
         assert(executed.output == listOf(
             text("first"),
             data(byteArrayOf(4, 2), "image/png"),
-            Phenomenon.Impediment("stuck")
+            Phenomenon.Impediment("stuck"),
+            text("42")
         ))
+    }
+
+    @Test
+    fun `should not rest an intent which impedes or fails`() = runTest(timeout = 5.minutes) {
+        // when
+        val impeded = executor.execute("agency.enunciate(\"answer\")\nagency.rest()\nagency.impede(\"stuck\")", TestMetacognition())
+        val failed = executor.execute("agency.enunciate(\"answer\")\nagency.rest()\nerror(\"broken\")", TestMetacognition())
+
+        // then
+        assert(!impeded.rests && impeded.output == listOf(text("answer"), Phenomenon.Impediment("stuck")))
+        assert(!failed.rests && failed.result.single() is Impediment)
+    }
+
+    @Test
+    fun `should enunciate a named text and data not perceived`() = runTest(timeout = 5.minutes) {
+        // when
+        val executed = executor.execute(
+            """
+            agency.enunciate("[1, 2]", "application/json", perceived = false, name = "numbers")
+            agency.enunciate(byteArrayOf(4, 2), "image/png", perceived = false, name = "pixel")
+            agency.enunciate("2 numbers", name = "summary")
+            """.trimIndent(),
+            TestMetacognition()
+        )
+
+        // then
+        assert(executed.output == listOf(
+            text("[1, 2]", "application/json").copy(perceived = false, name = "numbers"),
+            data(byteArrayOf(4, 2), "image/png").copy(perceived = false, name = "pixel"),
+            text("2 numbers").copy(name = "summary")
+        ))
+    }
+
+    @Test
+    fun `should impede enunciating a text not perceived without a name`() = runTest(timeout = 5.minutes) {
+        // when
+        val executed = executor.execute("agency.enunciate(\"[1, 2]\", perceived = false)", TestMetacognition())
+
+        // then
+        val impediment = executed.result.single() as Phenomenon.Impediment
+        assert("needs a name" in impediment.reason && executed.output.isEmpty())
+    }
+
+    @Test
+    fun `should impede enunciating twice by the same name in an intent`() = runTest(timeout = 5.minutes) {
+        // when
+        val executed = executor.execute("agency.enunciate(\"a\", name = \"x\")\nagency.enunciate(\"b\", name = \"x\")", TestMetacognition())
+
+        // then
+        val impediment = executed.result.single() as Phenomenon.Impediment
+        assert("The name x is already enunciated" in impediment.reason && executed.output == listOf(text("a").copy(name = "x")))
+    }
+
+    @Test
+    fun `should tell whether the intent rests`() = runTest(timeout = 5.minutes) {
+        // when
+        val resting = executor.execute("agency.enunciate(\"answer\")\nagency.rest()", TestMetacognition())
+        val going = executor.execute("agency.enunciate(\"interim\")", TestMetacognition())
+
+        // then
+        assert(resting.rests && resting.output == listOf(text("answer")))
+        assert(!going.rests && going.output == listOf(text("interim")))
+    }
+
+    @Test
+    fun `should enunciate the value of an intent after what it enunciated whether it rests or not`() = runTest(timeout = 5.minutes) {
+        // when
+        val resting = executor.execute("agency.rest()\nagency.enunciate(\"found\")\n6 * 7", TestMetacognition())
+        val going = executor.execute("agency.enunciate(\"found\")\n6 * 7", TestMetacognition())
+
+        // then
+        assert(resting.rests && resting.result.isEmpty() && resting.output == listOf(text("found"), text("42")))
+        assert(!going.rests && going.result.isEmpty() && going.output == listOf(text("found"), text("42")))
+    }
+
+    @Test
+    fun `should not perceive a function as the value of an intent`() = runTest(timeout = 5.minutes) {
+        // when
+        val executed = executor.execute("val double = { x: Int -> x * 2 }\ndouble", TestMetacognition())
+
+        // then
+        assert(executed.result.isEmpty() && executed.output.isEmpty())
+    }
+
+    @Test
+    fun `should name the invocations of an intent`() = runTest(timeout = 5.minutes) {
+        // when
+        val executed = executor.execute("listOf(\"a\", \"b\").forEachIndexed { i, prompt -> agency.invoke(\"part${'$'}i\", prompt) }", TestMetacognition())
+
+        // then
+        assert(executed.invoked.map { it.name to it.prompt } == listOf("part0" to "a", "part1" to "b"))
+        assert(executed.result.isEmpty())
+    }
+
+    @Test
+    fun `should impede invoking twice by the same name in an intent`() = runTest(timeout = 5.minutes) {
+        // when
+        val executed = executor.execute("agency.invoke(\"part\", \"a\")\nagency.invoke(\"part\", \"b\")", TestMetacognition())
+
+        // then
+        val impediment = executed.result.single() as Phenomenon.Impediment
+        assert("The invocation part is already made" in impediment.reason && executed.invoked.map { it.prompt } == listOf("a"))
+    }
+
+    @Test
+    fun `should read a named text of the last outcome of an invocation by its path without metacognition`() = runTest(timeout = 5.minutes) {
+        // given
+        val contents = InMemoryContents()
+        val cogitation = Cogitation(
+            constitution = Constitution("", "test-model"),
+            enunciations = listOf(
+                Enunciation(actant = Actant.SELF, phenomena = listOf(contents.text("task"))),
+                Enunciation(actant = Actant.SELF, respondsTo = "c1", invocation = "judge", phenomena = listOf(contents.text("1: LOC").copy(name = "judgments"))),
+                Enunciation(actant = Actant.SELF, respondsTo = "c2", invocation = "judge", phenomena = listOf(
+                    contents.text("1 judged").copy(name = "summary"),
+                    contents.text("1: NUM\n2: LOC").copy(perceived = false, name = "judgments"),
+                    contents.data(byteArrayOf(4, 2), "image/png").copy(perceived = false, name = "pixel")
+                )),
+                // forwarded by the cogitation of judge, whose intent invoking it rested
+                Enunciation(actant = Actant.SELF, respondsTo = "c2", invocation = "judge/leaf", phenomena = listOf(contents.text("deep").copy(name = "answer")))
+            )
+        )
+
+        // when
+        val executed = executor.execute(
+            """
+            listOf(
+                agency.readText("judge/summary"),
+                agency.readText("judge/judgments", 2..2),
+                agency.readBytes("judge/pixel").toList(),
+                agency.readText("judge/leaf/answer")
+            ).joinToString("; ")
+            """.trimIndent(),
+            TestMetacognition(cogitation, contents),
+            usedSkills = emptySet()
+        )
+
+        // then
+        assert(executed.output == listOf(text("1 judged; 2: LOC; [4, 2]; deep")))
+    }
+
+    @Test
+    fun `should read a text and data the cogitation enunciated by their name`() = runTest(timeout = 5.minutes) {
+        // given
+        val contents = InMemoryContents()
+        val cogitation = Cogitation(
+            constitution = Constitution("", "test-model"),
+            enunciations = listOf(
+                Enunciation(actant = Actant.SELF, phenomena = listOf(contents.text("task"))),
+                Enunciation(actant = Actant.SELF, phenomena = listOf(contents.text("[1]", "application/json").copy(perceived = false, name = "records"))),
+                Enunciation(actant = Actant.SELF, phenomena = listOf(
+                    contents.text("[1, 2]", "application/json").copy(perceived = false, name = "records"),
+                    contents.data(byteArrayOf(4, 2), "image/png").copy(perceived = false, name = "pixel")
+                )),
+                // of an invoked cogitation, read by its path only
+                Enunciation(actant = Actant.SELF, respondsTo = "c1", invocation = "judge", phenomena = listOf(contents.text("other").copy(name = "records")))
+            )
+        )
+
+        // when
+        val executed = executor.execute(
+            "agency.readText(\"records\") + \"; \" + agency.readBytes(\"pixel\").toList()",
+            TestMetacognition(cogitation, contents),
+            usedSkills = emptySet()
+        )
+
+        // then
+        assert(executed.output == listOf(text("[1, 2]; [4, 2]")))
+    }
+
+    @Test
+    fun `should impede reading the outcome of a cogitation invoked by the same intent`() = runTest(timeout = 5.minutes) {
+        // when
+        val executed = executor.execute("agency.invoke(\"sub\", \"sub\")\nagency.readText(\"sub/answer\")", TestMetacognition())
+
+        // then
+        val impediment = executed.result.single() as Phenomenon.Impediment
+        assert("once this intent is executed" in impediment.reason)
+    }
+
+    @Test
+    fun `should impede reading a path of nothing enunciated telling the names there are`() = runTest(timeout = 5.minutes) {
+        // given
+        val contents = InMemoryContents()
+        val cogitation = Cogitation(
+            constitution = Constitution("", "test-model"),
+            enunciations = listOf(
+                Enunciation(actant = Actant.SELF, phenomena = listOf(contents.text("[1]").copy(name = "records"))),
+                Enunciation(actant = Actant.SELF, respondsTo = "c1", invocation = "judge", phenomena = listOf(contents.text("1 judged").copy(name = "summary")))
+            )
+        )
+
+        // when
+        val invocation = executor.execute("agency.readText(\"other/summary\")", TestMetacognition(cogitation, contents))
+        val name = executor.execute("agency.readText(\"judge/judgments\")", TestMetacognition(cogitation, contents))
+        val own = executor.execute("agency.readText(\"summary\")", TestMetacognition(cogitation, contents))
+
+        // then
+        assert("No outcome of the invocation other in this cogitation, but of: judge" in (invocation.result.single() as Phenomenon.Impediment).reason)
+        assert("No judgments in the outcome of the invocation judge, but: summary" in (name.result.single() as Phenomenon.Impediment).reason)
+        assert("Nothing named summary is enunciated by this cogitation, but: records" in (own.result.single() as Phenomenon.Impediment).reason)
     }
 
     @Test
     fun `should return value of intent as text`() = runTest(timeout = 5.minutes) {
         // when
-        val number = executor.execute("6 * 7", TestMetacognition()).result
-        val string = executor.execute("\"*answer*\"", TestMetacognition()).result
+        val number = executor.execute("6 * 7", TestMetacognition()).output
+        val string = executor.execute("\"*answer*\"", TestMetacognition()).output
 
         // then
-        assert(number == listOf(text("42", "text/plain")))
-        assert(string == listOf(text("*answer*", "text/plain")))
+        assert(number == listOf(text("42")))
+        assert(string == listOf(text("*answer*")))
     }
 
     @Test
@@ -143,10 +345,10 @@ class ScriptExecutorTest {
             "fun said(phenomenon: Phenomenon) = (phenomenon as Phenomenon.Impediment).reason\n" +
                 "said(Phenomenon.Impediment(\"no import needed\"))",
             TestMetacognition()
-        ).result
+        ).output
 
         // then
-        assert(phenomena == listOf(text("no import needed", "text/plain")))
+        assert(phenomena == listOf(text("no import needed")))
     }
 
     @Test
@@ -160,10 +362,10 @@ class ScriptExecutorTest {
             "Path(\"$file\").writeText(\"edited\")\n" +
                     $$"\"${10.minutes} ${Path(\"$$file\").readText()}\"",
             TestMetacognition()
-        ).result
+        ).output
 
         // then
-        assert(phenomena == listOf(text("10m edited", "text/plain")))
+        assert(phenomena == listOf(text("10m edited")))
     }
 
     @Test
@@ -176,22 +378,21 @@ class ScriptExecutorTest {
             "plain + multiDollar"
 
         // when
-        val phenomena = executor.execute(script, TestMetacognition()).result
+        val phenomena = executor.execute(script, TestMetacognition()).output
 
         // then
         assert(phenomena == listOf(text(
-            "def f():\n    ${q}Docstring.$q\nprice = \"$\" + $q + \"$$\" + $q",
-            "text/plain"
+            "def f():\n    ${q}Docstring.$q\nprice = \"$\" + $q + \"$$\" + $q"
         )))
     }
 
     @Test
     fun `should keep whole value of intent up to 1,000,000 characters`() = runTest(timeout = 5.minutes) {
         // when
-        val phenomena = executor.execute("\"a\".repeat(1_000_000)", TestMetacognition()).result
+        val phenomena = executor.execute("\"a\".repeat(1_000_000)", TestMetacognition()).output
 
         // then
-        assert(phenomena == listOf(text("a".repeat(1_000_000), "text/plain")))
+        assert(phenomena == listOf(text("a".repeat(1_000_000))))
     }
 
     @Test
@@ -200,7 +401,7 @@ class ScriptExecutorTest {
         val executed = executor.execute("(0 until 200_000).joinToString(\"\\n\")", TestMetacognition())
 
         // then
-        val value = executed.text(executed.result.single())
+        val value = executed.text(executed.output.single())
         assert(value.length in 1_000_000..1_001_000)
         assert(value.startsWith("0\n1\n2\n"))
         assert(value.contains(Regex("\\d+ more characters omitted")))
@@ -215,10 +416,10 @@ class ScriptExecutorTest {
         val intent = "val n = 42\n\$\$\"\"\"for c in a b; do echo \"\$c \$\$n\"; done\"\"\""
 
         // when
-        val result = executor.execute(intent, TestMetacognition()).result
+        val result = executor.execute(intent, TestMetacognition()).output
 
         // then
-        assert(result == listOf(text("""for c in a b; do echo "${'$'}c 42"; done""", "text/plain")))
+        assert(result == listOf(text("""for c in a b; do echo "${'$'}c 42"; done""")))
     }
 
     @Test
@@ -227,11 +428,11 @@ class ScriptExecutorTest {
         val intent = "\$\$\"\"\"\ndef f(\$x):\n    \$\${\"\\\"\\\"\\\"\"}Doc.\$\${\"\\\"\\\"\\\"\"}\n\"\"\".trimIndent()"
 
         // when
-        val result = executor.execute(intent, TestMetacognition()).result
+        val result = executor.execute(intent, TestMetacognition()).output
 
         // then
         val python = "def f(\$x):\n    \"\"\"Doc.\"\"\""
-        assert(result == listOf(text(python, "text/plain")))
+        assert(result == listOf(text(python)))
     }
 
     @Test
@@ -240,12 +441,12 @@ class ScriptExecutorTest {
         val executed = executor.execute("byteArrayOf(4, 2)", TestMetacognition())
 
         // then
-        assert(executed.result == listOf(data(byteArrayOf(4, 2), "application/octet-stream")))
+        assert(executed.output == listOf(data(byteArrayOf(4, 2), "application/octet-stream")))
         assert(executed.contents.getValue(data(byteArrayOf(4, 2), "application/octet-stream").ref).contentEquals(byteArrayOf(4, 2)))
     }
 
     @Test
-    fun `should return a phenomenon of the cogitation as is, without sending its content`() = runTest(timeout = 5.minutes) {
+    fun `should enunciate a phenomenon the intent evaluates to as text like any other value`() = runTest(timeout = 5.minutes) {
         // given
         val contents = InMemoryContents()
         val image = contents.data(byteArrayOf(4, 2), "image/png")
@@ -255,8 +456,7 @@ class ScriptExecutorTest {
         val executed = executor.execute("metacognition.cogitation().enunciations[0].phenomena[0]", metacognition, usedSkills)
 
         // then
-        assert(executed.result == listOf(image))
-        assert(executed.contents.isEmpty())
+        assert(executed.output == listOf(text(image.toString())))
     }
 
     @Test
@@ -266,10 +466,10 @@ class ScriptExecutorTest {
         val metacognition = TestMetacognition(cogitationOf(contents.text("one\ntwo\nthree\n")), contents)
 
         // when
-        val result = executor.execute("metacognition.readText(metacognition.cogitation().enunciations[0].phenomena[0], 2..3)", metacognition, usedSkills).result
+        val result = executor.execute("metacognition.readText(metacognition.cogitation().enunciations[0].phenomena[0], 2..3)", metacognition, usedSkills).output
 
         // then
-        assert(result == listOf(text("two\nthree", "text/plain")))
+        assert(result == listOf(text("two\nthree")))
     }
 
     @Test
@@ -279,16 +479,16 @@ class ScriptExecutorTest {
         val metacognition = TestMetacognition(cogitationOf(contents.data(byteArrayOf(4, 2, 0), "image/png")), contents)
 
         // when
-        val result = executor.execute("metacognition.readBytes(metacognition.cogitation().enunciations[0].phenomena[0]).sum()", metacognition, usedSkills).result
+        val result = executor.execute("metacognition.readBytes(metacognition.cogitation().enunciations[0].phenomena[0]).sum()", metacognition, usedSkills).output
 
         // then
-        assert(result == listOf(text("6", "text/plain")))
+        assert(result == listOf(text("6")))
     }
 
     /** The cogitation of a single enunciation of the [phenomenon]. */
     private fun cogitationOf(phenomenon: Phenomenon) = Cogitation(
         constitution = Constitution("", "test-model"),
-        enunciations = listOf(Enunciation(actant = Actant.INVOKER, phenomena = listOf(phenomenon)))
+        enunciations = listOf(Enunciation(actant = Actant.SELF, phenomena = listOf(phenomenon)))
     )
 
     @Test
@@ -306,7 +506,7 @@ class ScriptExecutorTest {
     fun `should not perceive the units of invocations which are the value of intent`() = runTest(timeout = 5.minutes) {
         // when
         val executed = executor.execute(
-            "listOf(\"first\", \"second\").map { agency.invoke(it) }",
+            "listOf(\"first\", \"second\").map { agency.invoke(it, it) }",
             TestMetacognition()
         )
 
@@ -319,7 +519,7 @@ class ScriptExecutorTest {
     fun `should invoke under the current constitution in the current REPL when given as by default`() = runTest(timeout = 5.minutes) {
         // when
         val executed = executor.execute(
-            "agency.invoke(\"default\")\nagency.invoke(\"given\", agency.constitution, repl = agency.repl)",
+            "agency.invoke(\"default\", \"default\")\nagency.invoke(\"given\", \"given\", agency.constitution, repl = agency.repl)",
             TestMetacognition()
         )
 
@@ -332,7 +532,7 @@ class ScriptExecutorTest {
     fun `should invoke on a new computer in its default REPL and an independent cogitation in the current one`() = runTest(timeout = 5.minutes) {
         // when
         val executed = executor.execute(
-            "agency.invoke(\"computer\", computer = \"gpu\")\nagency.invoke(\"independent\", independent = true)",
+            "agency.invoke(\"computer\", \"computer\", computer = \"gpu\")\nagency.invoke(\"independent\", \"independent\", independent = true)",
             TestMetacognition(Cogitation(constitution = Constitution("", "test-model"), enunciations = emptyList(), repl = "own"))
         )
 
@@ -343,7 +543,7 @@ class ScriptExecutorTest {
     @Test
     fun `should start computer for invoked cogitation with its first REPL of the name given`() = runTest(timeout = 5.minutes) {
         // when
-        val executed = executor.execute("agency.invoke(\"sub\", computer = \"gpu\", repl = \"training\")", TestMetacognition())
+        val executed = executor.execute("agency.invoke(\"sub\", \"sub\", computer = \"gpu\", repl = \"training\")", TestMetacognition())
 
         // then
         val invocation = executed.invoked.single()
@@ -355,7 +555,7 @@ class ScriptExecutorTest {
     fun `should invoke a cogitation with the skills it can load and the ones it uses`() = runTest(timeout = 5.minutes) {
         // when
         val executed = executor.execute(
-            "agency.invoke(\"sub\", skills = listOf(\"http\"), use = listOf(\"python\"))",
+            "agency.invoke(\"sub\", \"sub\", skills = listOf(\"http\"), use = listOf(\"python\"))",
             TestMetacognition(),
             skills = listOf("http", "python")
         )
@@ -368,7 +568,7 @@ class ScriptExecutorTest {
     @Test
     fun `should invoke a cogitation with the skills of the invoking one using none by default`() = runTest(timeout = 5.minutes) {
         // when
-        val executed = executor.execute("agency.invoke(\"sub\")", TestMetacognition(), setOf("http"), listOf("http", "python"))
+        val executed = executor.execute("agency.invoke(\"sub\", \"sub\")", TestMetacognition(), setOf("http"), listOf("http", "python"))
 
         // then
         val invocation = executed.invoked.single()
@@ -378,7 +578,7 @@ class ScriptExecutorTest {
     @Test
     fun `should refuse invoking a cogitation using a skill the invoking one cannot use`() = runTest(timeout = 5.minutes) {
         // when
-        val executed = executor.execute("agency.invoke(\"sub\", use = listOf(\"python\"))", TestMetacognition(), skills = listOf("http"))
+        val executed = executor.execute("agency.invoke(\"sub\", \"sub\", use = listOf(\"python\"))", TestMetacognition(), skills = listOf("http"))
 
         // then
         val reason = (executed.result.single() as Phenomenon.Impediment).reason
@@ -394,10 +594,10 @@ class ScriptExecutorTest {
             TestMetacognition(),
             setOf("http"),
             listOf("http", "python", "metacognition")
-        ).result
+        ).output
 
         // then
-        assert(result == listOf(text("[http, python, metacognition] [http, python]", "text/plain")))
+        assert(result == listOf(text("[http, python, metacognition] [http, python]")))
     }
 
     @Test
@@ -447,25 +647,25 @@ class ScriptExecutorTest {
         val file = createTempFile(suffix = ".py").apply { writeText("a\nb\nc\nd\n") }
 
         // when
-        val result = executor.execute("agency.read(\"$file\", 2..3)", TestMetacognition()).result
+        val result = executor.execute("agency.read(\"$file\", 2..3)", TestMetacognition()).output
 
         // then
-        assert(result == listOf(text("     2\tb\n     3\tc", "text/plain")))
+        assert(result == listOf(text("     2\tb\n     3\tc")))
     }
 
     @Test
     fun `should execute process through the agency with text stdin`() = runTest(timeout = 5.minutes) {
         // when
-        val result = executor.execute("agency.execute(listOf(\"cat\"), stdin = \"from stdin\").stdout", TestMetacognition()).result
+        val result = executor.execute("agency.execute(listOf(\"cat\"), stdin = \"from stdin\").stdout", TestMetacognition()).output
 
         // then
-        assert(result == listOf(text("from stdin", "text/plain")))
+        assert(result == listOf(text("from stdin")))
     }
 
     @Test
     fun `should execute process through the agency with binary stdin keeping its binary output`() = runTest(timeout = 5.minutes) {
         // when
-        val result = executor.execute("agency.execute(listOf(\"cat\"), stdin = byteArrayOf(-1, 0, 2)).stdoutBytes", TestMetacognition()).result
+        val result = executor.execute("agency.execute(listOf(\"cat\"), stdin = byteArrayOf(-1, 0, 2)).stdoutBytes", TestMetacognition()).output
 
         // then
         assert(result == listOf(data(byteArrayOf(-1, 0, 2), "application/octet-stream")))
@@ -478,13 +678,11 @@ class ScriptExecutorTest {
         val intent = Phenomenon.Intent(edits = listOf(Edit(path = file.toString(), old = "a", new = "b")), script = "Path(\"$file\").readText()")
 
         // when
-        val phenomena = executor.execute(intent, TestMetacognition()).result
+        val executed = executor.execute(intent, TestMetacognition())
 
         // then
-        assert(phenomena == listOf(
-            text("Edited $file at line 1, as:\n     1\tb", "text/plain"),
-            text("b\n", "text/plain")
-        ))
+        assert(executed.result == listOf(text("Edited $file at line 1, as:\n     1\tb", "text/plain")))
+        assert(executed.output == listOf(text("b\n")))
     }
 
     @Test
@@ -536,7 +734,7 @@ class ScriptExecutorTest {
         val executed = executor.execute(
             """
             agency.enunciate("before")
-            agency.invoke("sub")
+            agency.invoke("sub", "sub")
             error("boom")
             """.trimIndent(),
             metacognition
@@ -563,10 +761,10 @@ class ScriptExecutorTest {
         )
 
         // when
-        val phenomena = executor.execute("Phenomenon.Impediment(describe(answer))", metacognition).result
+        val phenomena = executor.execute("Phenomenon.Impediment(describe(answer))", metacognition).output
 
         // then
-        assert(phenomena == listOf(text("Impediment(reason=answer is 42)", "text/plain")))
+        assert(phenomena == listOf(text("Impediment(reason=answer is 42)")))
     }
 
     @Test
@@ -581,10 +779,10 @@ class ScriptExecutorTest {
     @Test
     fun `should declare what a skill provides once the cogitation of the intent loaded it`() = runTest(timeout = 5.minutes) {
         // when
-        val result = executor.execute("metacognition.cogitation().depth", TestMetacognition(), setOf("metacognition")).result
+        val result = executor.execute("metacognition.cogitation().depth", TestMetacognition(), setOf("metacognition")).output
 
         // then
-        assert(result == listOf(text("0", "text/plain")))
+        assert(result == listOf(text("0")))
     }
 
     @Test
@@ -633,20 +831,19 @@ class ScriptExecutorTest {
         // given
         val first = TestMetacognition()
         val second = TestMetacognition(Cogitation(constitution = Constitution("", "test-model"), enunciations = emptyList(), depth = 7))
-        val firstExecuted = executor.execute("agency.enunciate(\"first\")\nagency.invoke(\"first\")", first)
+        val firstExecuted = executor.execute("agency.enunciate(\"first\")\nagency.invoke(\"first\", \"first\")", first)
 
         // when
         val secondExecuted = executor.execute(
-            "agency.enunciate(\"second\")\nagency.invoke(\"second\")\nmetacognition.cogitation().depth",
+            "agency.enunciate(\"second\")\nagency.invoke(\"second\", \"second\")\nmetacognition.cogitation().depth",
             second,
             setOf("metacognition")
         )
 
         // then
-        assert(secondExecuted.result == listOf(text("7", "text/plain")))
         assert(firstExecuted.invoked.single().prompt == "first" && secondExecuted.invoked.single().prompt == "second")
         assert(firstExecuted.output == listOf(text("first")))
-        assert(secondExecuted.output == listOf(text("second")))
+        assert(secondExecuted.output == listOf(text("second"), text("7")))
     }
 
     @Test
@@ -661,10 +858,10 @@ class ScriptExecutorTest {
         )
 
         // when
-        val phenomena = executor.execute("job.join(); started.await()", TestMetacognition()).result
+        val phenomena = executor.execute("job.join(); started.await()", TestMetacognition()).output
 
         // then
-        assert(phenomena == listOf(text("launched", "text/plain")))
+        assert(phenomena == listOf(text("launched")))
     }
 
     @Test
@@ -676,10 +873,10 @@ class ScriptExecutorTest {
             coroutineScope { async { 42 }.await() }
             """.trimIndent(),
             TestMetacognition()
-        ).result
+        ).output
 
         // then
-        assert(phenomena == listOf(text("42", "text/plain")))
+        assert(phenomena == listOf(text("42")))
     }
 
     // The thread of a session is not interrupted as its intent is cancelled, see ScriptSession of xemantic-kotlin-script,
@@ -699,11 +896,11 @@ class ScriptExecutorTest {
                 slow.cancel()
             }
             // the intents of a session execute one after another, so this one waits until the slow one ends
-            executor.execute("6 * 7", TestMetacognition()).result
+            executor.execute("6 * 7", TestMetacognition()).output
         }
 
         // then
-        assert(next == listOf(text("42", "text/plain")))
+        assert(next == listOf(text("42")))
     }
 
     // The functions of the agency suspend, so a helper calling one, as models wrote them, e.g. `fun sh(cmd: String) = agency.bash(cmd)`,
@@ -741,10 +938,10 @@ class ScriptExecutorTest {
             prefix(3) + "-" + Suffix(3).text
             """.trimIndent(),
             metacognition
-        ).result
+        ).output
 
         // then
-        assert(phenomena == listOf(text("gat-aca", "text/plain")))
+        assert(phenomena == listOf(text("gat-aca")))
     }
 
     // The constitution tells to declare the types of a function used in the intent declaring it,
@@ -762,10 +959,10 @@ class ScriptExecutorTest {
             prefix(3)
             """.trimIndent(),
             metacognition
-        ).result
+        ).output
 
         // then
-        assert(phenomena == listOf(text("gat", "text/plain")))
+        assert(phenomena == listOf(text("gat")))
     }
 
     // The REPL compiler of xemantic-kotlin-script before 0.3.0 could not resolve the declarations of earlier snippets
@@ -783,10 +980,10 @@ class ScriptExecutorTest {
             prefix(3)
             """.trimIndent(),
             metacognition
-        ).result
+        ).output
 
         // then
-        assert(phenomena == listOf(text("gat", "text/plain")))
+        assert(phenomena == listOf(text("gat")))
     }
 
     @Test
@@ -802,10 +999,10 @@ class ScriptExecutorTest {
             Suffix(3).text
             """.trimIndent(),
             metacognition
-        ).result
+        ).output
 
         // then
-        assert(phenomena == listOf(text("aca", "text/plain")))
+        assert(phenomena == listOf(text("aca")))
     }
 
     @Test
@@ -832,13 +1029,13 @@ class ScriptExecutorTest {
                 seq("MKSIY")
                 """.trimIndent(),
                 TestMetacognition(), usedSkills
-            ).result
+            ).output
         } finally {
             server.stop(0)
         }
 
         // then
-        assert(phenomena == listOf(text("MKSIY", "text/plain")))
+        assert(phenomena == listOf(text("MKSIY")))
     }
 
     /** Serves the [handler] on a free port of the loopback address, until stopped. */
@@ -881,13 +1078,13 @@ class ScriptExecutorTest {
                 "${json["question"]!!.jsonPrimitive.content}: ${json["answer"]!!.jsonPrimitive.int}"
                 """.trimIndent(),
                 TestMetacognition(), usedSkills
-            ).result
+            ).output
         } finally {
             server.stop(0)
         }
 
         // then
-        assert(phenomena == listOf(text("POST ultimate: 42", "text/plain")))
+        assert(phenomena == listOf(text("POST ultimate: 42")))
     }
 
     @Test
@@ -917,13 +1114,13 @@ class ScriptExecutorTest {
                 "${answer.question}: ${answer.answer}"
                 """.trimIndent(),
                 TestMetacognition(), usedSkills
-            ).result
+            ).output
         } finally {
             server.stop(0)
         }
 
         // then
-        assert(phenomena == listOf(text("ultimate: 42", "text/plain")))
+        assert(phenomena == listOf(text("ultimate: 42")))
     }
 
     @Test
@@ -940,10 +1137,10 @@ class ScriptExecutorTest {
             last["content"][0]["text"].string
             """.trimIndent(),
             TestMetacognition(), emptySet()
-        ).result
+        ).output
 
         // then
-        assert(phenomena == listOf(text("42", "text/plain")))
+        assert(phenomena == listOf(text("42")))
     }
 
     @Test
@@ -970,13 +1167,13 @@ class ScriptExecutorTest {
                 "${gene["id"].string}: ${canonical["id"].string} ${canonical["Translation"]["id"].string}"
                 """.trimIndent(),
                 TestMetacognition(), usedSkills
-            ).result
+            ).output
         } finally {
             server.stop(0)
         }
 
         // then
-        assert(phenomena == listOf(text("GCG: T2 P2", "text/plain")))
+        assert(phenomena == listOf(text("GCG: T2 P2")))
     }
 
     @Test
@@ -1018,13 +1215,13 @@ class ScriptExecutorTest {
                 items.joinToString { it["id"].string }
                 """.trimIndent(),
                 TestMetacognition(), usedSkills
-            ).result
+            ).output
         } finally {
             server.stop(0)
         }
 
         // then
-        assert(phenomena == listOf(text("a, b, c", "text/plain")))
+        assert(phenomena == listOf(text("a, b, c")))
     }
 
     @Test
@@ -1039,10 +1236,10 @@ class ScriptExecutorTest {
             report
             """.trimIndent(),
             TestMetacognition()
-        ).result
+        ).output
 
         // then
-        assert(phenomena == listOf(text("dog: 180 aa\ncow: 180 aa\n", "text/plain")))
+        assert(phenomena == listOf(text("dog: 180 aa\ncow: 180 aa\n")))
     }
 
     @Test
@@ -1055,10 +1252,10 @@ class ScriptExecutorTest {
             }
             """.trimIndent(),
             TestMetacognition()
-        ).result
+        ).output
 
         // then
-        assert(phenomena == listOf(text("dog: 180 aa\ncow: 180 aa\n", "text/plain")))
+        assert(phenomena == listOf(text("dog: 180 aa\ncow: 180 aa\n")))
     }
 
     @Test
@@ -1074,10 +1271,10 @@ class ScriptExecutorTest {
             }
             """.trimIndent(),
             TestMetacognition()
-        ).result
+        ).output
 
         // then
-        assert(phenomena == listOf(text("DOG: GCG: present\nGLP1R: present\n", "text/plain")))
+        assert(phenomena == listOf(text("DOG: GCG: present\nGLP1R: present\n")))
     }
 
     @Test
@@ -1091,10 +1288,10 @@ class ScriptExecutorTest {
         val result = executor.execute(
             $$"""File("$${file.invariantSeparatorsPathString}").readText()""",
             TestMetacognition()
-        ).result
+        ).output
 
         // then
-        assert(result == listOf(text("42", "text/plain")))
+        assert(result == listOf(text("42")))
     }
 
     @Test
@@ -1141,13 +1338,13 @@ class ScriptExecutorTest {
                 http.get("$$url").bodyAsText()
                 """.trimIndent(),
                 TestMetacognition(), usedSkills
-            ).result
+            ).output
         } finally {
             server.stop(0)
         }
 
         // then
-        assert(phenomena == listOf(text("served", "text/plain")))
+        assert(phenomena == listOf(text("served")))
         assert(requests.get() == 2)
     }
 
@@ -1179,13 +1376,13 @@ class ScriptExecutorTest {
                 }
                 """.trimIndent(),
                 TestMetacognition(), usedSkills
-            ).result
+            ).output
         } finally {
             server.stop(0)
         }
 
         // then
-        assert(phenomena == listOf(text("honest annie: 3 in stock, price 4.2\n- kotlin\n- agent\n", "text/plain")))
+        assert(phenomena == listOf(text("honest annie: 3 in stock, price 4.2\n- kotlin\n- agent\n")))
     }
 
     @Test
@@ -1254,10 +1451,10 @@ class ScriptExecutorTest {
         executor.execute("python(\"import math\\nfactor = 6\")", TestMetacognition(), usedSkills)
 
         // when
-        val phenomena = executor.execute("python(\"math.prod([factor, 7])\")", TestMetacognition(), usedSkills).result
+        val phenomena = executor.execute("python(\"math.prod([factor, 7])\")", TestMetacognition(), usedSkills).output
 
         // then
-        assert(phenomena == listOf(text("42", "text/plain")))
+        assert(phenomena == listOf(text("42")))
     }
 
     @Test
@@ -1270,25 +1467,23 @@ class ScriptExecutorTest {
             (python("squares") as List<*>).joinToString()
             """.trimIndent(),
             TestMetacognition(), usedSkills
-        ).result
+        ).output
 
         // then
-        assert(phenomena == listOf(text("1, 4, 9", "text/plain")))
+        assert(phenomena == listOf(text("1, 4, 9")))
     }
 
     @Test
     fun `should perceive what Python printed before the value of intent`() = runTest(timeout = 5.minutes) {
         // when
-        val phenomena = executor.execute(
+        val executed = executor.execute(
             "python(\"print('hello')\\nimport sys\\nprint('warning', file=sys.stderr)\\n6 * 7\")",
             TestMetacognition(), usedSkills
-        ).result
+        )
 
         // then
-        assert(phenomena == listOf(
-            text("Printed by Python:\nhello\nwarning", "text/plain"),
-            text("42", "text/plain")
-        ))
+        assert(executed.result == listOf(text("Printed by Python:\nhello\nwarning", "text/plain")))
+        assert(executed.output == listOf(text("42")))
     }
 
     @Test
@@ -1315,11 +1510,11 @@ class ScriptExecutorTest {
 
             // when
             val printed = other.execute("python(\"print(x)\")", TestMetacognition(), usedSkills).result
-            val nothing = executor.execute("python(\"x\")", TestMetacognition(), usedSkills).result
+            val nothing = executor.execute("python(\"x\")", TestMetacognition(), usedSkills).output
 
             // then
             assert(printed == listOf(text("Printed by Python:\n1", "text/plain")))
-            assert(nothing == listOf(text("2", "text/plain")))
+            assert(nothing == listOf(text("2")))
         }
     }
 
@@ -1346,10 +1541,10 @@ class ScriptExecutorTest {
         val metacognition = TestMetacognition()
 
         // when
-        val phenomena = executor.execute("agency.bash(\"echo hello\").stdout", metacognition).result
+        val phenomena = executor.execute("agency.bash(\"echo hello\").stdout", metacognition).output
 
         // then
-        assert(phenomena == listOf(text("hello\n", "text/plain")))
+        assert(phenomena == listOf(text("hello\n")))
     }
 
     @Test
@@ -1362,8 +1557,8 @@ class ScriptExecutorTest {
         val searched = executor.execute("agency.searchDeclarations(\"ScriptExecutor\")", metacognition)
 
         // then
-        assert("interface Agency" in resolved.text(resolved.result.single()))
-        assert("com.xemantic.annie.ScriptExecutor" in searched.text(searched.result.single()))
+        assert("interface Agency" in resolved.text(resolved.output.single()))
+        assert("com.xemantic.annie.ScriptExecutor" in searched.text(searched.output.single()))
     }
 
     @Test
@@ -1425,10 +1620,10 @@ class ScriptExecutorTest {
         executor.execute(Phenomenon.Intent(language = Phenomenon.Intent.Language.PYTHON, script = "import math\nfactor = 6"), TestMetacognition(), usedSkills)
 
         // when
-        val phenomena = executor.execute("python(\"math.prod([factor, 7])\")", TestMetacognition(), usedSkills).result
+        val phenomena = executor.execute("python(\"math.prod([factor, 7])\")", TestMetacognition(), usedSkills).output
 
         // then
-        assert(phenomena == listOf(text("42", "text/plain")))
+        assert(phenomena == listOf(text("42")))
     }
 
     @Test

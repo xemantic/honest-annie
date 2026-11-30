@@ -120,7 +120,7 @@ class ClaudeInferenceTest {
         """))
         assert(body["cache_control"] == json("""{"type": "ephemeral", "ttl": "5m"}"""))
         assert(body["messages"] == json("""
-            [{"role": "user", "content": "<annie:cogitation depth=\"0\"/>\n<annie:actant type=\"human\" name=\"user\" initiated=\"2026-10-22T10:15:30Z\"/>\ntest"}]
+            [{"role": "user", "content": "<annie:cogitation depth=\"0\"/>\n<annie:enunciation actant=\"human\" name=\"user\" initiated=\"2026-10-22T10:15:30Z\">\n<annie:text>\ntest\n</annie:text>\n</annie:enunciation>"}]
         """))
     }
 
@@ -144,7 +144,7 @@ class ClaudeInferenceTest {
         val cogitation = Cogitation(
             constitution = Constitution("constitution", "test-model"),
             enunciations = listOf(Enunciation(
-                actant = Actant.INVOKER,
+                actant = Actant.SELF,
                 initiated = initiated,
                 phenomena = listOf(
                     testContents.skill("http", "# The http skill"),
@@ -162,9 +162,9 @@ class ClaudeInferenceTest {
         // a cogitation invoked using the same skills, for another task, reads the constitution and their documents from the cache
         assert(body["messages"] == json("""
             [{"role": "user", "content": [
-              {"type": "text", "text": "<annie:cogitation depth=\"1\"/>\n<annie:skill name=\"http\"/>\n# The http skill"},
-              {"type": "text", "text": "<annie:skill name=\"json\"/>\n# The json skill", "cache_control": {"type": "ephemeral", "ttl": "5m"}},
-              {"type": "text", "text": "<annie:actant type=\"invoker\" name=\"invoker\" initiated=\"2026-10-22T10:15:30Z\"/>\ntest"}
+              {"type": "text", "text": "<annie:cogitation depth=\"1\"/>\n<annie:skill name=\"http\">\n# The http skill\n</annie:skill>"},
+              {"type": "text", "text": "<annie:skill name=\"json\">\n# The json skill\n</annie:skill>", "cache_control": {"type": "ephemeral", "ttl": "5m"}},
+              {"type": "text", "text": "<annie:enunciation actant=\"self\" initiated=\"2026-10-22T10:15:30Z\">\n<annie:text>\ntest\n</annie:text>\n</annie:enunciation>"}
             ]}]
         """))
     }
@@ -186,8 +186,9 @@ class ClaudeInferenceTest {
         // then
         assert(body["messages"] == json("""
             [{"role": "user", "content": [
-              {"type": "text", "text": "<annie:cogitation depth=\"0\"/>\n<annie:actant type=\"human\" name=\"user\" initiated=\"2026-10-22T10:15:30Z\"/>\ntest\n\n<annie:actant type=\"computer\" name=\"user's computer\" initiated=\"2026-10-22T10:15:30Z\"/>\n<annie:data content-type=\"image/png\" size=\"70\"/>"},
-              {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "$redPixelPngBase64"}}
+              {"type": "text", "text": "<annie:cogitation depth=\"0\"/>\n<annie:enunciation actant=\"human\" name=\"user\" initiated=\"2026-10-22T10:15:30Z\">\n<annie:text>\ntest\n</annie:text>\n</annie:enunciation>\n<annie:enunciation actant=\"computer\" name=\"user's computer\" initiated=\"2026-10-22T10:15:30Z\">\n<annie:data content-type=\"image/png\" size=\"70\"/>"},
+              {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "$redPixelPngBase64"}},
+              {"type": "text", "text": "</annie:enunciation>"}
             ]}]
         """))
     }
@@ -340,7 +341,7 @@ class ClaudeInferenceTest {
             ]}
         """))
         assert(body["messages"][2] == json("""
-            {"role": "user", "content": "<annie:actant type=\"human\" name=\"user\" initiated=\"2026-10-22T10:15:30Z\"/>\nand twice that?"}
+            {"role": "user", "content": "<annie:enunciation actant=\"human\" name=\"user\" initiated=\"2026-10-22T10:15:30Z\">\n<annie:text>\nand twice that?\n</annie:text>\n</annie:enunciation>"}
         """))
     }
 
@@ -377,8 +378,9 @@ class ClaudeInferenceTest {
         """))
         assert(body["messages"][2] == json("""
             {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_1", "content": [
-              {"type": "text", "text": "<annie:actant type=\"computer\" name=\"user's computer\" initiated=\"2026-10-22T10:15:30Z\"/>\n42\n\n<annie:data content-type=\"image/png\" size=\"70\"/>"},
-              {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "$redPixelPngBase64"}}
+              {"type": "text", "text": "<annie:enunciation actant=\"computer\" name=\"user's computer\" initiated=\"2026-10-22T10:15:30Z\">\n<annie:text>\n42\n</annie:text>\n<annie:data content-type=\"image/png\" size=\"70\"/>"},
+              {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "$redPixelPngBase64"}},
+              {"type": "text", "text": "</annie:enunciation>"}
             ]}]}
         """))
     }

@@ -32,7 +32,7 @@ class ConstitutionTest {
         val loaded = defaultConstitution
 
         // then
-        assert(loaded.startsWith("# The constitution of honest-annie\n\n## Identity\n\n"))
+        assert(loaded.startsWith("# The constitution of honest-annie\n## Identity\n"))
         assert("interface Agency" in loaded)
         assert("{{api}}" !in loaded)
         // the skills are documented by their documents, listed by the host for each cogitation
@@ -50,7 +50,7 @@ class ConstitutionTest {
 
         // then
         assert(loaded != defaultConstitution)
-        assert(loaded.startsWith("# The constitution of honest-annie\n\n## Identity\n\n"))
+        assert(loaded.startsWith("# The constitution of honest-annie\n## Identity\n"))
         assert("\n## Intents\n" in loaded && "\n### Your first intent\n" in loaded)
         assert("interface Agency" in loaded)
         assert("{{api}}" !in loaded)
@@ -79,7 +79,7 @@ class ConstitutionTest {
         // then
         assert(loaded != defaultConstitution)
         assert(loaded != constitution(model = "deepseek-v4_1-flash"))
-        assert(loaded.startsWith("# The constitution of honest-annie\n\n## Identity\n\n"))
+        assert(loaded.startsWith("# The constitution of honest-annie\n## Identity\n"))
         assert("\n## Steps\n" in loaded)
         assert("\n## Changing files\n" in loaded)
         assert("interface Agency" in loaded)
@@ -109,7 +109,7 @@ class ConstitutionTest {
         // then
         assert(constitutions.values.all { it == kimi })
         assert(kimi != defaultConstitution)
-        assert(kimi.startsWith("# The constitution of honest-annie\n\n## Identity\n\n"))
+        assert(kimi.startsWith("# The constitution of honest-annie\n## Identity\n"))
         assert("{{api}}" !in kimi)
         // the source of the harness, compiled into honest-annie, is the document of the harness skill, not part of the constitution
         assert("internal suspend fun unfold(" !in kimi && "{{harness}}" !in kimi && "\n## Harness\n" !in kimi && "\n## Your answer\n\n" in kimi)

@@ -56,7 +56,7 @@ class OpenAIInferenceTest {
 
     private val initiated = Instant.parse("2026-10-22T10:15:30Z")
 
-    private val userTurn = "<annie:cogitation depth=\"0\"/>\n<annie:actant type=\"human\" name=\"user\" initiated=\"2026-10-22T10:15:30Z\"/>\ntest"
+    private val userTurn = "<annie:cogitation depth=\"0\"/>\n<annie:enunciation actant=\"human\" name=\"user\" initiated=\"2026-10-22T10:15:30Z\">\n<annie:text>\ntest\n</annie:text>\n</annie:enunciation>"
 
     private fun json(text: String): JsonNode = jsonMapper().readTree(text)
 
@@ -97,8 +97,8 @@ class OpenAIInferenceTest {
         )
     )
 
-    private val executedResult = "<annie:actant type=\"computer\" name=\"user's computer\" initiated=\"2026-10-22T10:15:30Z\"/>\n" +
-            "42\n\n<annie:data content-type=\"image/png\" size=\"70\"/>"
+    private val executedResult = "<annie:enunciation actant=\"computer\" name=\"user's computer\" initiated=\"2026-10-22T10:15:30Z\">\n" +
+            "<annie:text>\n42\n</annie:text>\n<annie:data content-type=\"image/png\" size=\"70\"/>\n</annie:enunciation>"
 
     private fun cogitation(vararg phenomena: Phenomenon) = Cogitation(
         constitution = Constitution("constitution", "test-model"),
@@ -360,7 +360,7 @@ class OpenAIInferenceTest {
         val phenomena = inference.phenomena(completion)
 
         // then
-        assert(phenomena.none { it is Phenomenon.Intent })
+        assert(phenomena.none { it is Intent })
         val impediment = phenomena.last() as Phenomenon.Impediment
         assert("{\"script\": \"6 *" in impediment.reason)
     }
@@ -447,8 +447,8 @@ class OpenAIInferenceTest {
         ))
     }
 
-    private val imageMarkup = "<annie:actant type=\"computer\" name=\"user's computer\" initiated=\"2026-10-22T10:15:30Z\"/>\n" +
-            "<annie:data content-type=\"image/png\" size=\"70\"/>"
+    private val imageMarkup = "<annie:enunciation actant=\"computer\" name=\"user's computer\" initiated=\"2026-10-22T10:15:30Z\">\n" +
+            "<annie:data content-type=\"image/png\" size=\"70\"/>\n</annie:enunciation>"
 
     @Test
     fun `should request encrypted reasoning from Responses API without storing it`() {
@@ -764,7 +764,7 @@ class OpenAIInferenceTest {
 
         // then
         intents.forEach { intent ->
-            assert(intent is Phenomenon.Intent && intent.script == "1" && intent.edits == listOf(Edit(path = "/app/g.py", new = "x = 1\n")))
+            assert(intent is Intent && intent.script == "1" && intent.edits == listOf(Edit(path = "/app/g.py", new = "x = 1\n")))
         }
     }
 
@@ -782,7 +782,7 @@ class OpenAIInferenceTest {
         val intent = IntentTool.intent("execute", arguments)
 
         // then
-        assert(intent is Phenomenon.Intent && intent.edits == listOf(
+        assert(intent is Intent && intent.edits == listOf(
             Edit(path = "/app/a.py", old = "a", new = "b"),
             Edit(path = "/app/a.py", old = "c", new = "d"),
             Edit(path = "/app/a.py", old = "e", new = "f", all = true)
@@ -798,7 +798,7 @@ class OpenAIInferenceTest {
         ).map { IntentTool.intent("execute", it) }
 
         // then
-        assert(impediments.all { it is Phenomenon.Impediment && "had no `path`" in it.reason })
+        assert(impediments.all { it is Impediment && "had no `path`" in it.reason })
     }
 
     @Test

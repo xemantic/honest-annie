@@ -40,7 +40,7 @@ class ExecutorServerTest {
 
     private val cogitation = Cogitation(
         constitution = Constitution("Be honest", "test-model"),
-        enunciations = listOf(Enunciation(actant = Actant.INVOKER, phenomena = listOf(prompt))),
+        enunciations = listOf(Enunciation(actant = Actant.SELF, phenomena = listOf(prompt))),
         depth = 2
     )
 
@@ -107,11 +107,12 @@ class ExecutorServerTest {
         }
     }
 
-    /** The response executing the request of the [id] to the [texts], in plain text, sent with their content. */
+    /** The response executing the request of the [id] whose script evaluates to the [texts], enunciated, sent with their content. */
     private fun executed(id: String, vararg texts: String) = ExecutorResponse.Executed(
         id = id,
-        result = texts.map { text(it, "text/plain") },
-        contents = texts.associate { textOf(it, "text/plain").let { (text, content) -> text.ref to content } }
+        result = emptyList(),
+        output = texts.map { text(it) },
+        contents = texts.associate { textOf(it).let { [text, content] -> text.ref to content } }
     )
 
     // the cogitation uses metacognition, as the intents of these tests recall it
@@ -149,7 +150,7 @@ class ExecutorServerTest {
             agency.enunciate("first")
             agency.enunciate(byteArrayOf(4, 2), "image/png")
             agency.impede("stuck")
-            agency.invoke("Count", agency.constitution.altered("Be brief", "Briefer counting"))
+            agency.invoke("Count", "Count", agency.constitution.altered("Be brief", "Briefer counting"))
             "${metacognition.cogitation().depth} ${metacognition.cogitation().constitution.text}"
         """.trimIndent()))
         val response = receive() as ExecutorResponse.Executed
@@ -158,11 +159,12 @@ class ExecutorServerTest {
         assert(response.id == "request-1")
         val invocation = response.invoked.single()
         assert(invocation.prompt == "Count" && invocation.constitution?.id == cogitation.constitution.altered("Be brief", "Briefer counting").id)
-        assert(response.result == listOf(text("2 Be honest", "text/plain")))
+        assert(response.result.isEmpty())
         assert(response.output == listOf(
             text("first"),
             data(byteArrayOf(4, 2), "image/png"),
-            Phenomenon.Impediment("stuck")
+            Phenomenon.Impediment("stuck"),
+            text("2 Be honest")
         ))
     }
 
@@ -210,14 +212,14 @@ class ExecutorServerTest {
     @Test
     fun `should load the content of a phenomenon only when the intent reads it`() = serving {
         // when
-        send(execute("request-1", "metacognition.cogitation().enunciations[0].phenomena[0]"))
+        send(execute("request-1", "(metacognition.cogitation().enunciations[0].phenomena[0] as Phenomenon.Text).lines"))
         val unread = receive()
         val unreadLoads = loads.toList()
         send(execute("request-2", "metacognition.readText(metacognition.cogitation().enunciations[0].phenomena[0], 2..2)"))
         val read = receive()
 
         // then
-        assert(unread == ExecutorResponse.Executed("request-1", result = listOf(prompt)))
+        assert(unread == executed("request-1", "2"))
         assert(unreadLoads.isEmpty())
         assert(read == executed("request-2", "of this prompt"))
         assert(loads.map { it.id to it.ref } == listOf("request-2" to prompt.ref))
@@ -247,7 +249,7 @@ class ExecutorServerTest {
         // then
         assert(declared == ExecutorResponse.Executed("request-1", result = emptyList()))
         assert(same == executed("request-2", "42"))
-        assert(other is ExecutorResponse.Executed && other.result.single() is Phenomenon.Impediment)
+        assert(other is ExecutorResponse.Executed && other.result.single() is Impediment)
     }
 
     @Test
@@ -257,11 +259,11 @@ class ExecutorServerTest {
 
         // when
         send(execute("request-1", "", edits = listOf(Edit(path = file.toString(), new = "x = 1\n"))))
-        val response = receive() as ExecutorResponse.Executed
+        (val result, val contents) = receive() as ExecutorResponse.Executed
 
         // then
         assert(file.readText() == "x = 1\n")
-        assert(response.contents.getValue((response.result.single() as Phenomenon.Text).ref).decodeToString().startsWith("Wrote $file"))
+        assert(contents.getValue((result.single() as Phenomenon.Text).ref).decodeToString().startsWith("Wrote $file"))
     }
 
     // The slow intents suspend in delay, as a cancelled intent is not interrupted, see ScriptSession of xemantic-kotlin-script,
@@ -301,7 +303,7 @@ class ExecutorServerTest {
         val response = receive()
 
         // then
-        assert(response is ExecutorResponse.Executed && response.result.single() is Phenomenon.Impediment)
+        assert(response is ExecutorResponse.Executed && response.result.single() is Impediment)
     }
 
     @Test
