@@ -39,7 +39,9 @@ A recursive harness for scientific research: a model acts through scripts, invok
 - Annie will work with any text model (not only LLMs)
 - It can perceive multimodal data
 
-> [!NOTE] Since Annie is a research agent, it doesn't have an interactive CLI, just the input and the output, with the full trace of how the whole cognitive process is unfolding.
+> [!NOTE]
+> Since Annie is a research agent, it doesn't have an interactive CLI, just the input and the output,
+> with the full trace of how the whole cognitive process is unfolding.
 
 ## Results
 
