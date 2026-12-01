@@ -107,6 +107,39 @@ One of these tasks, followed step by step in both harnesses: [What Annie does di
 
 Therefore, it can amplify evaluation score of language models.
 
+## What's happening inside Annie?
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor U as User
+  participant X as Enactor
+  participant I as Inference API
+  box Computer, isolated (container, VM)
+  participant R as Kotlin REPL
+  participant A as Agency
+  participant O as OS
+  end
+
+  U->>X: prompt
+  X->>I: infer (constitution + cogitation)
+  I-->>X: intent (Kotlin script)
+  X->>R: compile and enact intent
+  R->>A: script acts through agency
+  A->>O: files, processes, network
+  O-->>A: results
+  A->>X: recall cogitation, read content
+  X-->>A: cogitation, content
+  A-->>R: returned values
+  R-->>X: script value
+  A-->>X: enunciations, invocations
+  X->>I: infer again
+  I-->>X: text answer, no intent
+  X-->>U: answer
+  X->>R: close REPL
+  X->>O: stop computer
+```
+
 ## AI safety research questions
 
 1. **The elicitation gap.**
