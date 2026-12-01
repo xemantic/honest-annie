@@ -4,20 +4,20 @@
 
 A recursive harness for scientific research: a model acts through scripts, invokes itself on the parts of a task, and writes the constitutions of the cogitations it invokes
 
-[<img alt="license" src="https://img.shields.io/github/license/xemantic/honest-annie?color=blue">](https://github.com/xemantic/honest-annie/blob/main/LICENSE)
-
-[<img alt="GitHub Actions Workflow Status" src="https://img.shields.io/github/actions/workflow/status/xemantic/honest-annie/build-main.yml">](https://github.com/xemantic/honest-annie/actions/workflows/build-main.yml)
+[<img alt="license" src="https://img.shields.io/github/license/xemantic/honest-annie?color=blue">](https://github.com/xemantic/honest-annie/blob/main/LICENSE) [<img alt="GitHub Actions Workflow Status" src="https://img.shields.io/github/actions/workflow/status/xemantic/honest-annie/build-main.yml">](https://github.com/xemantic/honest-annie/actions/workflows/build-main.yml)
 [<img alt="GitHub branch check runs" src="https://img.shields.io/github/check-runs/xemantic/honest-annie/main">](https://github.com/xemantic/honest-annie/actions/workflows/build-main.yml)
 [<img alt="GitHub commits since latest release" src="https://img.shields.io/github/commits-since/xemantic/honest-annie/latest">](https://github.com/xemantic/honest-annie/commits/main/)
-[<img alt="GitHub last commit" src="https://img.shields.io/github/last-commit/xemantic/honest-annie">](https://github.com/xemantic/honest-annie/commits/main/)
-
-[<img alt="GitHub contributors" src="https://img.shields.io/github/contributors/xemantic/honest-annie">](https://github.com/xemantic/honest-annie/graphs/contributors)
+[<img alt="GitHub last commit" src="https://img.shields.io/github/last-commit/xemantic/honest-annie">](https://github.com/xemantic/honest-annie/commits/main/) [<img alt="GitHub contributors" src="https://img.shields.io/github/contributors/xemantic/honest-annie">](https://github.com/xemantic/honest-annie/graphs/contributors)
 [<img alt="GitHub commit activity" src="https://img.shields.io/github/commit-activity/t/xemantic/honest-annie">](https://github.com/xemantic/honest-annie/commits/main/)
 [<img alt="GitHub code size in bytes" src="https://img.shields.io/github/languages/code-size/xemantic/honest-annie">]()
 [<img alt="GitHub Created At" src="https://img.shields.io/github/created-at/xemantic/honest-annie">](https://github.com/xemantic/honest-annie/commits)
 [<img alt="kotlin version" src="https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fxemantic%2Fhonest-annie%2Fmain%2Fgradle%2Flibs.versions.toml&query=versions.kotlin&label=kotlin">](https://kotlinlang.org/docs/releases.html)
 [<img alt="discord users online" src="https://img.shields.io/discord/811561179280965673">](https://discord.gg/vQktqqN2Vn)
 [![Bluesky](https://img.shields.io/badge/Bluesky-0285FF?logo=bluesky&logoColor=fff)](https://bsky.app/profile/xemantic.com)
+
+[![Golem XIV: more on metacognitive architectures](https://img.youtube.com/vi/rRjG86TAyq4/maxresdefault.jpg)](https://xemantic.com/golem-xiv/)
+
+*Golem XIV: explore metacognitive architectures*
 
 ## What makes Honest Annie different from other harnesses?
 
