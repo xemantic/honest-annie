@@ -1,9 +1,3 @@
-# honest-annie
-
-<img alt="Honest Annie: a recursive harness for cognizers acting through code" src="https://xemantic.com/honest-annie/images/honest-annie-1280x640.jpg">
-
-A recursive harness for scientific research: a model turns from a text generator to a cognizer, perceiving and acting by expressing intents coded in scripts, rewrites future self to optimize for the task.
-
 [<img alt="license" src="https://img.shields.io/github/license/xemantic/honest-annie?color=blue">](https://github.com/xemantic/honest-annie/blob/main/LICENSE) [<img alt="GitHub Actions Workflow Status" src="https://img.shields.io/github/actions/workflow/status/xemantic/honest-annie/build-main.yml">](https://github.com/xemantic/honest-annie/actions/workflows/build-main.yml)
 [<img alt="GitHub branch check runs" src="https://img.shields.io/github/check-runs/xemantic/honest-annie/main">](https://github.com/xemantic/honest-annie/actions/workflows/build-main.yml)
 [<img alt="GitHub commits since latest release" src="https://img.shields.io/github/commits-since/xemantic/honest-annie/latest">](https://github.com/xemantic/honest-annie/commits/main/)
@@ -14,6 +8,12 @@ A recursive harness for scientific research: a model turns from a text generator
 [<img alt="kotlin version" src="https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fxemantic%2Fhonest-annie%2Fmain%2Fgradle%2Flibs.versions.toml&query=versions.kotlin&label=kotlin">](https://kotlinlang.org/docs/releases.html)
 [<img alt="discord users online" src="https://img.shields.io/discord/811561179280965673">](https://discord.gg/vQktqqN2Vn)
 [![Bluesky](https://img.shields.io/badge/Bluesky-0285FF?logo=bluesky&logoColor=fff)](https://bsky.app/profile/xemantic.com)
+
+# honest-annie
+
+<img alt="Honest Annie: a recursive harness for cognizers acting through code" src="https://xemantic.com/honest-annie/images/honest-annie-1280x640.jpg">
+
+A recursive harness for scientific research: a model turns from a text generator to a cognizer, perceiving and acting by expressing intents coded in scripts, rewrites future self to optimize for the task.
 
 [![Golem XIV: more on metacognitive architectures](https://img.youtube.com/vi/rRjG86TAyq4/maxresdefault.jpg)](https://xemantic.com/golem-xiv/)
 
