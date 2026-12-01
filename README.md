@@ -8,38 +8,53 @@
 [<img alt="kotlin version" src="https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fxemantic%2Fhonest-annie%2Fmain%2Fgradle%2Flibs.versions.toml&query=versions.kotlin&label=kotlin">](https://kotlinlang.org/docs/releases.html)
 [<img alt="discord users online" src="https://img.shields.io/discord/811561179280965673">](https://discord.gg/vQktqqN2Vn)
 [![Bluesky](https://img.shields.io/badge/Bluesky-0285FF?logo=bluesky&logoColor=fff)](https://bsky.app/profile/xemantic.com)
+[![X](https://img.shields.io/badge/X-000000?logo=x&logoColor=fff)](https://x.com/XemanticAI)
 
 # honest-annie
 
-<img alt="Honest Annie: a recursive harness for cognizers acting through code" src="https://xemantic.com/honest-annie/images/honest-annie-1280x640.jpg">
+![Honest Annie: a recursive harness for cognizers acting through code](https://xemantic.com/honest-annie/images/honest-annie-1280x640.jpg)
 
-A recursive harness for scientific research: a model turns from a text generator to a cognizer, perceiving and acting by expressing intents coded in scripts, rewrites future self to optimize for the task.
+> A recursive harness for scientific research: a model turns from a text generator to a cognizer,
+> perceiving and acting by expressing intents coded in scripts,
+> rewrites future self to optimize for the task.
 
-[![Golem XIV: more on metacognitive architectures](https://img.youtube.com/vi/rRjG86TAyq4/maxresdefault.jpg)](https://xemantic.com/golem-xiv/)
-
-*Golem XIV: explore metacognitive architectures*
+> [!NOTE]
+> Honest Annie was born in the [Golem XIV](https://github.com/xemantic/golem-xiv) project first,
+> and then extracted as a cognitive component into a separate project, to allow automated refinement and evaluation.
+> [![Golem XIV: more on metacognitive architectures](https://img.youtube.com/vi/rRjG86TAyq4/maxresdefault.jpg)](https://xemantic.com/golem-xiv/)
 
 ## What makes Honest Annie different from other harnesses?
 
-- It acts only through scripts: natural language appears in its monologue, its comments, the strings it enunciates or passes on,
-  and in the text it answers with, when it calls no tool.
-- It uses a single tool, executing a script, instead of a tool for each action:
-  of Kotlin, coded against the API the system prompt documents, of Python, or of bash
-- Kotlin and Python run in the same process, each a REPL keeping its state, and exchange values without serializing them:
-  a Kotlin script sets Python variables and reads the results of Python as Kotlin values,
-  and Python calls a Kotlin function passed to it, e.g. `python["square"] = { n: Long -> n * n }`, like one of its own
-- The script evaluates to, or enunciates, what Annie needs to perceive, and rests, by `agency.rest()`, with what its invoker needs to know
-- A Kotlin script is compiled, so it is checked as a whole, e.g. its types, before any of it is executed
-- The script can call Annie recursively (RLM)
+- The cognitive ontology models the process in place of communication theory
+- It acts only through intents expressed in code
+- It uses a single neurosymbolic tool (generation > cognition > enaction)
+- It speaks Kotlin Script statically type-checked before execution, bash and Python
+- Kotlin and Python REPLs run in the same process, exchanging code and data  
+- Managed VMs are completely isolated from enacting harness via cognitive protocol
+- Recursive cogitations are possible (RLM)
 - The recursive results are delivered asynchronously
 - This allows to control parallelism even in potentially infinite trees of branching cogitations
-- The cognitive ontology models the process in place of communication theory
-- A script can inspect its own cogitation, its depth, the cogitation of its invoker, and the API it compiles against
-- The code of the harness is available to the cognizer, by the `harness` skill
+- A script can inspect its own cogitation (metacognition)
+- The code of the harness is available to the cognizer
 - Annie can rewrite the system prompt of the cogitations it invokes
-- The state of the Kotlin session, and of the Python REPL, is preserved across intents, while a bash script runs as a process of its own
-- Annie will work with any text model (not only LLMs)
-- It can perceive multimodal data
+
+## Example intent produced by Annie
+
+```kotlin
+tailrec fun collatzSteps(n: Long, steps: Int = 0): Int =
+    if (n == 1L) steps
+    else collatzSteps(if (n % 2 == 0L) n / 2 else 3 * n + 1, steps + 1)
+
+// Kotlin -> Python: the Kotlin functions, callable from Python
+python["collatzSteps"] = { n: Long -> collatzSteps(n) }
+python["longestChain"] = { limit: Long -> (1L until limit).maxBy { collatzSteps(it) } }
+
+// Python calls the expensive search once; the ~1 million chains run inside Kotlin
+python("""
+start = longestChain(1_000_000)
+f"{start} takes {collatzSteps(start)} steps"
+""")
+```
 
 > [!NOTE]
 > Since Annie is a research agent, it doesn't have an interactive CLI, just the input and the output,
