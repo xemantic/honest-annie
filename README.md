@@ -17,7 +17,7 @@
 > *A recursive harness for scientific research: a model turns from a text generator to a cognizer, perceiving and acting by expressing intents coded in scripts, rewrites future self to optimize for the task.*
 
 > [!NOTE]
-> Honest Annie was born inside the [Golem XIV](https://github.com/xemantic/golem-xiv) project first,
+> Honest Annie was born inside the [Golem XIV](https://xemantic.com/golem-xiv/) project first,
 > and then extracted as a cognitive component into this project, for isolated research and evaluation. Once the optimum is reached, it will be integrated back into Golem. Here you can learn more about Golem XIV (video).
 >
 > [![Golem XIV: more on metacognitive architectures](https://img.youtube.com/vi/rRjG86TAyq4/maxresdefault.jpg)](https://xemantic.com/golem-xiv/)
@@ -30,7 +30,7 @@
 
 - The cognitive ontology models the process in place of communication theory
 - It acts only through intents expressed in code
-- It uses a single neurosymbolic tool (generation > cognition > enaction)
+- It acts through a single tool that generates code, type-checks it and executes it (generation → cognition → enaction)
 - It speaks Kotlin Script statically type-checked before execution, bash and Python
 - Kotlin and Python REPLs run in the same process, exchanging code and data  
 - Managed VMs are completely isolated from enacting harness via cognitive protocol
