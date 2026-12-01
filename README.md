@@ -8,19 +8,17 @@
 [<img alt="kotlin version" src="https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fxemantic%2Fhonest-annie%2Fmain%2Fgradle%2Flibs.versions.toml&query=versions.kotlin&label=kotlin">](https://kotlinlang.org/docs/releases.html)
 [<img alt="discord users online" src="https://img.shields.io/discord/811561179280965673">](https://discord.gg/vQktqqN2Vn)
 [![Bluesky](https://img.shields.io/badge/Bluesky-0285FF?logo=bluesky&logoColor=fff)](https://bsky.app/profile/xemantic.com)
-[![X](https://img.shields.io/badge/X-000000?logo=x&logoColor=fff)](https://x.com/XemanticAI)
+![XemanticAI](https://img.shields.io/twitter/follow/XemanticAI)
 
-# honest-annie
-
+# Honest Annie
 ![Honest Annie: a recursive harness for cognizers acting through code](https://xemantic.com/honest-annie/images/honest-annie-1280x640.jpg)
 
-> A recursive harness for scientific research: a model turns from a text generator to a cognizer,
-> perceiving and acting by expressing intents coded in scripts,
-> rewrites future self to optimize for the task.
+> *A recursive harness for scientific research: a model turns from a text generator to a cognizer, perceiving and acting by expressing intents coded in scripts, rewrites future self to optimize for the task.*
 
 > [!NOTE]
-> Honest Annie was born in the [Golem XIV](https://github.com/xemantic/golem-xiv) project first,
-> and then extracted as a cognitive component into a separate project, to allow automated refinement and evaluation.
+> Honest Annie was born inside [Golem XIV](https://github.com/xemantic/golem-xiv) project first,
+> and then extracted as a cognitive component into this project, to research and evolve automated refinement and evaluation. Here you can learn more about Golem XIV (video).
+>
 > [![Golem XIV: more on metacognitive architectures](https://img.youtube.com/vi/rRjG86TAyq4/maxresdefault.jpg)](https://xemantic.com/golem-xiv/)
 
 ## What makes Honest Annie different from other harnesses?
@@ -41,20 +39,70 @@
 ## Example intent produced by Annie
 
 ```kotlin
+@file:DependsOn("it.unimi.dsi:fastutil")
+
+import io.ktor.client.call.*
+import io.ktor.client.request.*
+import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap
+import kotlinx.serialization.Serializable
+
+// The OEIS, by its JSON search: the record-setting starts of Collatz trajectories
+@Serializable
+data class OeisEntry(val number: Int, val name: String, val data: String)
+
+@Serializable
+data class OeisResponse(val results: List<OeisEntry>)
+
+val record = http.get("https://oeis.org/search?q=id:A006877&fmt=json").body<OeisResponse>().results.first()
+val starts = record.data.split(",").map { it.trim().toLong() }.take(12)
+
+// Steps to 1 of the numbers already counted, in a primitive map, without boxing
+val known = Long2IntOpenHashMap().apply { defaultReturnValue(-1) }
+
 tailrec fun collatzSteps(n: Long, steps: Int = 0): Int =
     if (n == 1L) steps
+    else if (known.containsKey(n)) steps + known.get(n)
     else collatzSteps(if (n % 2 == 0L) n / 2 else 3 * n + 1, steps + 1)
 
 // Kotlin -> Python: the Kotlin functions, callable from Python
-python["collatzSteps"] = { n: Long -> collatzSteps(n) }
-python["longestChain"] = { limit: Long -> (1L until limit).maxBy { collatzSteps(it) } }
+python["collatz_steps"] = { n: Long -> collatzSteps(n) }
+python["longest_chain"] = { limit: Long ->
+    (1L until limit).maxBy { n -> collatzSteps(n).also { known.put(n, it) } }
+}
 
-// Python calls the expensive search once; the ~1 million chains run inside Kotlin
+// Python calls the expensive search once; the ~1 million chains run inside compiled Kotlin
 python("""
-start = longestChain(1_000_000)
-f"{start} takes {collatzSteps(start)} steps"
+start = longest_chain(1_000_000)
+f"{start} takes {collatz_steps(start)} steps"
+""")
+
+// Python with a dependency of PyPI, tabulating the record starts from the OEIS
+python["starts"] = starts
+python("""
+# /// script
+# dependencies = ["pandas"]
+# ///
+import pandas as pd
+
+table = pd.DataFrame({"start": starts})
+table["steps"] = [collatz_steps(s) for s in starts]
+table.to_string(index=False)
 """)
 ```
+
+This intent, `CollatzRecords`, looks at the [Collatz sequence](https://en.wikipedia.org/wiki/Collatz_conjecture), where an even number is halved and an odd one becomes 3n + 1, until it reaches 1.
+It finds the starting numbers that set records for the longest trajectory, downloads them from the [OEIS](https://oeis.org/A006877),
+and reports how many steps each one takes.
+
+It shows the parts of an intent working together:
+
+- Kotlin loads a library from Maven Central, fastutil, for a [memo](https://en.wikipedia.org/wiki/Memoization) of step counts.
+- A `tailrec` Kotlin function counts the steps, using a [tail call](https://en.wikipedia.org/wiki/Tail_call), which the compiler turns into a loop,
+  and the search over the first million starts, exposed to Python as `longest_chain`, finds the longest one.
+  The search runs in compiled Kotlin, and Python calls it once.
+- The intent downloads sequence A006877 over http and decodes it into the data classes `OeisResponse` and `OeisEntry`.
+- Python loads pandas from PyPI, and builds a table of the record starts with the step counts,
+  calling back the Kotlin function exposed as `collatz_steps` to compute each one.
 
 > [!NOTE]
 > Since Annie is a research agent, it doesn't have an interactive CLI, just the input and the output,
