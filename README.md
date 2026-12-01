@@ -2,7 +2,7 @@
 
 <img alt="Honest Annie: a recursive harness for cognizers acting through code" src="https://xemantic.com/honest-annie/images/honest-annie-1280x640.jpg">
 
-A recursive harness for scientific research: a model acts through scripts, invokes itself on the parts of a task, and writes the constitutions of the cogitations it invokes
+A recursive harness for scientific research: a model turns from a text generator to a cognizer, perceiving and acting by expressing intents coded in scripts, rewrites future self to optimize for the task.
 
 [<img alt="license" src="https://img.shields.io/github/license/xemantic/honest-annie?color=blue">](https://github.com/xemantic/honest-annie/blob/main/LICENSE) [<img alt="GitHub Actions Workflow Status" src="https://img.shields.io/github/actions/workflow/status/xemantic/honest-annie/build-main.yml">](https://github.com/xemantic/honest-annie/actions/workflows/build-main.yml)
 [<img alt="GitHub branch check runs" src="https://img.shields.io/github/check-runs/xemantic/honest-annie/main">](https://github.com/xemantic/honest-annie/actions/workflows/build-main.yml)
