@@ -8,18 +8,23 @@
 [<img alt="kotlin version" src="https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fxemantic%2Fhonest-annie%2Fmain%2Fgradle%2Flibs.versions.toml&query=versions.kotlin&label=kotlin">](https://kotlinlang.org/docs/releases.html)
 [<img alt="discord users online" src="https://img.shields.io/discord/811561179280965673">](https://discord.gg/vQktqqN2Vn)
 [![Bluesky](https://img.shields.io/badge/Bluesky-0285FF?logo=bluesky&logoColor=fff)](https://bsky.app/profile/xemantic.com)
-[![X (formerly Twitter) Follow](https://img.shields.io/twitter/follow/XemanticAI?style=flat&logo=X&label=XemanticAI)](https://x.com/XemanticAI)
+[![X](https://img.shields.io/badge/X-000000?logo=x&logoColor=fff)](https://x.com/XemanticAI)
 
 # Honest Annie
+
 ![Honest Annie: a recursive harness for cognizers acting through code](https://xemantic.com/honest-annie/images/honest-annie-1280x640.jpg)
 
 > *A recursive harness for scientific research: a model turns from a text generator to a cognizer, perceiving and acting by expressing intents coded in scripts, rewrites future self to optimize for the task.*
 
 > [!NOTE]
-> Honest Annie was born inside [Golem XIV](https://github.com/xemantic/golem-xiv) project first,
-> and then extracted as a cognitive component into this project, to research and evolve automated refinement and evaluation. Here you can learn more about Golem XIV (video).
+> Honest Annie was born inside the [Golem XIV](https://github.com/xemantic/golem-xiv) project first,
+> and then extracted as a cognitive component into this project, for isolated research and evaluation. Once the optimum is reached, it will be integrated back into Golem. Here you can learn more about Golem XIV (video).
 >
 > [![Golem XIV: more on metacognitive architectures](https://img.youtube.com/vi/rRjG86TAyq4/maxresdefault.jpg)](https://xemantic.com/golem-xiv/)
+
+> [!NOTE]
+> Since Annie is a research agent, it doesn't have an interactive CLI, just the input and the output,
+> with the full trace of how the whole cognitive process is unfolding.
 
 ## What makes Honest Annie different from other harnesses?
 
@@ -31,7 +36,7 @@
 - Managed VMs are completely isolated from enacting harness via cognitive protocol
 - Recursive cogitations are possible (RLM)
 - The recursive results are delivered asynchronously
-- This allows to control parallelism even in potentially infinite trees of branching cogitations
+- This allows controlling parallelism even in potentially infinite trees of branching cogitations
 - A script can inspect its own cogitation (metacognition)
 - The code of the harness is available to the cognizer
 - Annie can rewrite the system prompt of the cogitations it invokes
@@ -103,10 +108,6 @@ It shows the parts of an intent working together:
 - The intent downloads sequence A006877 over http and decodes it into the data classes `OeisResponse` and `OeisEntry`.
 - Python loads pandas from PyPI, and builds a table of the record starts with the step counts,
   calling back the Kotlin function exposed as `collatz_steps` to compute each one.
-
-> [!NOTE]
-> Since Annie is a research agent, it doesn't have an interactive CLI, just the input and the output,
-> with the full trace of how the whole cognitive process is unfolding.
 
 ## Results
 
