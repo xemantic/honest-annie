@@ -8,7 +8,7 @@
 [<img alt="kotlin version" src="https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fxemantic%2Fhonest-annie%2Fmain%2Fgradle%2Flibs.versions.toml&query=versions.kotlin&label=kotlin">](https://kotlinlang.org/docs/releases.html)
 [<img alt="discord users online" src="https://img.shields.io/discord/811561179280965673">](https://discord.gg/vQktqqN2Vn)
 [![Bluesky](https://img.shields.io/badge/Bluesky-0285FF?logo=bluesky&logoColor=fff)](https://bsky.app/profile/xemantic.com)
-[![X](https://img.shields.io/badge/X-000000?logo=x&logoColor=fff)](https://x.com/XemanticAI)
+[![XemanticAI](https://img.shields.io/badge/XemanticAI-000000?logo=x&logoColor=fff)](https://x.com/XemanticAI)
 
 # Honest Annie
 
