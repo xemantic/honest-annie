@@ -51,7 +51,7 @@ class ConstitutionTest {
         // then
         assert(loaded != defaultConstitution)
         assert(loaded.startsWith("# The constitution of honest-annie\n## Identity\n"))
-        assert("\n## Intents\n" in loaded && "\n### Your first intent\n" in loaded)
+        assert("\n## Intents\n" in loaded && "\n### Recursive cognition\n" in loaded)
         assert("interface Agency" in loaded)
         assert("{{api}}" !in loaded)
         // the skills are documented by their documents, listed by the host for each cogitation
