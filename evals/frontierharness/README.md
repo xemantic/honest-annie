@@ -34,6 +34,61 @@ Before the full sweep, check the smoke run by hand, as the [eval's prompt](https
 and the agent's directory of each job holds `honest-annie.txt`, her answer,
 `honest-annie-stderr.txt`, and the `cogitations` she recorded.
 
+## Running v1.1
+
+[v1.1 of the eval](https://frontierharness.org/leaderboard/v1.1/) is another one:
+62 tasks of a single Harbor dataset, 4 attempts each, and 5 models served by Baseten, e.g. DeepSeek-V4.1-Flash-1017,
+each task being a Runta runtime started by Harbor from this host, with no checkpoint to provision.
+[v1.1.sh](v1.1.sh) runs the job of the eval's own suite, with honest-annie as its only harness:
+
+```shell
+evals/frontierharness/v1.1.sh setup     # clones the eval at its v1.1 release into data/eval-v1.1
+evals/frontierharness/v1.1.sh build     # builds the pushed HEAD into data/honest-annie-linux-x64, in a Runta runtime
+evals/frontierharness/v1.1.sh dry-run   # validates the job, starting nothing
+evals/frontierharness/v1.1.sh smoke     # one attempt of one task
+evals/frontierharness/v1.1.sh run       # 62 tasks, 4 attempts each, 248 trials
+```
+
+`smoke` and `run` need `RUNTA_MODEL_PROVIDER`, the managed model provider of Baseten in Runta,
+created once, its key given in the Dashboard the command opens:
+
+```shell
+runta model-provider create --name baseten --protocol openai_chat_completions --base-url https://inference.baseten.co/v1
+```
+
+`MODEL` selects the model, `deepseek-v4.1-flash-1017` by default, constituted by its family, e.g. [deepseek/deepseek.md](../../honest-annie-api/src/constitutions/deepseek/deepseek.md).
+Annie runs in the runtime of the task, against the proxy of the eval on its loopback,
+which sends every request to Baseten at the effort `max`, whatever `ANNIE_EFFORT` says.
+The Python of the intents is prepared at the setup of each trial, the runtime still reaching the network, see `ANNIE_PYTHON_SETUP` in [the adapter](honest_annie_adapter.py):
+`jep` is installed into the virtual environment of the task, its `VIRTUAL_ENV`, when it has one, so that the intents import its packages, e.g. numpy,
+which, with the package of the Python library it is linked to, when the image lacks it, and the link of its unversioned name, e.g. `libpython3.12.so`, by which jep opens it, so that extension modules import, is the only change made to the image of a task, and what came of it is kept in `agent/setup/honest-annie-install.txt` of the trial.
+The jobs are kept in `data/eval-v1.1/jobs`, shown by `harbor view jobs` of the eval's `.venv`.
+
+### In the Docker of this host
+
+The tasks of v1.1 are plain Docker images, so with `SANDBOX=docker` each runs in a container of this host instead,
+Annie reaching the model of any OpenAI-compatible endpoint directly, at her own settings, with no Runta and no Baseten:
+
+```shell
+export SANDBOX=docker OPENAI_BASE_URL=http://<host>:<port>/v1 OPENAI_MODEL=deepseek-v4_1-flash OPENAI_API_KEY=<key>
+evals/frontierharness/v1.1.sh setup
+evals/frontierharness/v1.1.sh build     # in a container, of HEAD as this clone has it, pushed or not
+evals/frontierharness/v1.1.sh smoke
+evals/frontierharness/v1.1.sh run
+```
+
+The endpoint must be reachable from a container, so `host.docker.internal` rather than `localhost`.
+`ANNIE_PARALLELISM` is 1 there unless set, so that the invoked cogitations of a task step one at a time,
+and `CONCURRENCY`, 2 by default, is how many tasks run at once.
+`ANNIE_CONSTITUTION` runs the tasks under a constitution of this host, e.g. a variant to compare, see [Comparing constitutions](#comparing-constitutions),
+recorded with its hash in the config of the job, under a `JOB` of its own.
+Such a run does not compare with the leaderboard:
+the model is served and set differently, e.g. not at the effort `max` unless `ANNIE_EFFORT` says so,
+and the agent timeouts of the tasks, 15 minutes for 26 of the 62, count the time of the hardware serving the model.
+The images are of `linux/amd64`, emulated on another architecture, e.g. on Apple silicon.
+
+The rest of this document is about v1.
+
 ## Comparing constitutions
 
 Kimi K3 is constituted by [moonshot/kimi.md](../../honest-annie-api/src/constitutions/moonshot/kimi.md),

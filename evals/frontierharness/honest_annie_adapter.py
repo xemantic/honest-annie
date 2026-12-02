@@ -218,26 +218,66 @@ def install_command(archive: str, ca: str | None) -> str:
     return " && ".join(steps)
 
 
-def python_install_command() -> str:
-    """Prepares the Python of the intents in the image of a Debian or Ubuntu task, as root, at build time:
-    the jep package, having no wheel, is built against the Python of the task, with the C compiler of the image, and a JDK for its headers,
-    as PyPI is out of reach of the egress of the run.
-    The packages installed to build it are purged afterwards, and only them, so that the task image stays as it was.
+def python_install_command(task_venv: bool = False) -> str:
+    """Prepares the Python of the intents in the image of a Debian or Ubuntu task, as root:
+    the jep package, having no wheel, is built against the Python of the task, with the C compiler of the image, and a JDK for its headers.
+    At build time, as PyPI is out of reach of the egress of the run, it goes into a virtual environment of its own.
+    With `task_venv`, at a setup still reaching the network, it goes into the virtual environment of the task, its `VIRTUAL_ENV`, when it has one,
+    as that is the Python honest-annie embeds then, and the one whose packages, e.g. numpy, the intents import;
+    a C compiler and the headers of Python are installed when the image lacks them.
+    The packages installed to build it are purged afterwards, and only them, so that the task image stays as it was, but for jep.
     A failure leaves the image without it, the Python of the intents then being unavailable, as it was before."""
-    venv = shlex.quote(PYTHON_VENV)
+    own = shlex.quote(PYTHON_VENV)
+    install = "DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends"
     steps = [
-        "command -v python3 > /dev/null",
         "command -v apt-get > /dev/null",
         "before=$(dpkg-query -W -f='${Package}\\n' | sort)",
         "apt-get update -qq",
-        "DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends default-jdk-headless > /dev/null",
+        f"{install} default-jdk-headless > /dev/null",
         "java_home=$(dirname \"$(dirname \"$(readlink -f \"$(command -v javac)\")\")\")",
-        f"python3 -m venv {venv}",
-        f"JAVA_HOME=\"$java_home\" {venv}/bin/pip install --quiet --disable-pip-version-check jep=={JEP_VERSION}",
+    ]
+    if task_venv:
+        headers = "import os, sys, sysconfig; sys.exit(not os.path.exists(os.path.join(sysconfig.get_paths()[\"include\"], \"Python.h\")))"
+        steps += [
+            'venv="${VIRTUAL_ENV:-}"',
+            f'{{ [ -n "$venv" ] && [ -x "$venv/bin/python" ] || {{ venv={own} && python3 -m venv "$venv"; }}; }}',
+            f"{{ command -v cc > /dev/null || {install} gcc libc6-dev > /dev/null; }}",
+            f"{{ \"$venv/bin/python\" -c '{headers}' || {install} python3-dev > /dev/null; }}",
+            f'{{ JAVA_HOME="$java_home" "$venv/bin/python" -m pip install --quiet --disable-pip-version-check jep=={JEP_VERSION}'
+            f' || JAVA_HOME="$java_home" uv pip install --quiet --python "$venv/bin/python" jep=={JEP_VERSION}; }}',
+            # found, rather than imported, as jep refuses to be imported out of a JVM
+            "\"$venv/bin/python\" -c 'import importlib.util, sys; sys.exit(importlib.util.find_spec(\"jep\") is None)'",
+        ]
+    else:
+        steps.insert(0, "command -v python3 > /dev/null")
+        steps += [
+            f"python3 -m venv {own}",
+            f"JAVA_HOME=\"$java_home\" {own}/bin/pip install --quiet --disable-pip-version-check jep=={JEP_VERSION}",
+        ]
+    purge = [
         "added=$(comm -13 <(echo \"$before\") <(dpkg-query -W -f='${Package}\\n' | sort))",
         "{ [ -z \"$added\" ] || DEBIAN_FRONTEND=noninteractive apt-get purge -y -qq $added > /dev/null; }",
-        f"chmod -R a+rX {shlex.quote(str(Path(PYTHON_VENV).parent))}",
     ]
+    if task_venv:
+        steps += [
+            # The library of Python jep is linked to comes with the headers, when the image lacks it, and would be purged with them,
+            # leaving a jep which cannot be loaded: its package is installed again, the only one the image gains.
+            "so=$(find \"$venv\" -name 'libjep.so' | head -1)",
+            "keep=$(ldd \"$so\" | awk '/libpython/ {print $3}' | xargs -r readlink -f | xargs -r dpkg -S 2> /dev/null | cut -d: -f1 | sort -u)",
+            *purge,
+            f"{{ [ -z \"$keep\" ] || {install} $keep > /dev/null; }}",
+            # of Python only: the JVM is the one honest-annie runs in, its library purged with the JDK here
+            "! ldd \"$so\" | grep -q 'libpython.*not found'",
+            # jep opens the library by its unversioned name, e.g. libpython3.12.so, to share the symbols of Python
+            # with the extension modules, e.g. _contextvars or numpy, which fail to import otherwise:
+            # that name is a link of the purged headers package, so it is made again
+            "lib=$(ldd \"$so\" | awk '/libpython/ {print $3}' | xargs -r readlink -f | head -1)",
+            '{ [ -z "$lib" ] || [ -e "${lib%%.so*}.so" ] || ln -s "$lib" "${lib%%.so*}.so"; }',
+            f"{{ [ \"$venv\" != {own} ] || chmod -R a+rX {shlex.quote(str(Path(PYTHON_VENV).parent))}; }}",
+            'echo "honest-annie: the Python of the intents is prepared in $venv${keep:+, keeping $keep}"',
+        ]
+    else:
+        steps += [*purge, f"chmod -R a+rX {shlex.quote(str(Path(PYTHON_VENV).parent))}"]
     return (
         "{ " + " && ".join(steps) + "; } "
         "|| echo 'honest-annie: the Python of the intents is not prepared' >&2"
@@ -296,11 +336,20 @@ class HonestAnnieAgent:
             ca = "/installed-agent/egress-ca.crt"
             await environment.upload_file(ca_source, ca)
         result = await self._checked(environment, install_command(archive, ca), user="root")
+        python = None
+        if env.get("ANNIE_PYTHON_SETUP"):
+            # where the setup still reaches the network, and the image of the task was built without the agent,
+            # e.g. Harbor in a Runta runtime; never failing, an unprepared Python only failing the intents using it
+            python = await environment.exec(
+                command=f"bash -c {shlex.quote(python_install_command(task_venv=True))}", user="root"
+            )
         setup_dir = self.logs_dir / "setup"
         setup_dir.mkdir(parents=True, exist_ok=True)
         (setup_dir / "honest-annie-install.txt").write_text(
             f"distribution: {dist}\nversion: {self.version()}\negress CA: {ca_source if ca else 'none'}\n"
             f"{result.stdout or ''}"
+            + ("" if python is None else
+               f"the Python of the intents: {((python.stdout or '') + (python.stderr or '')).strip()[-2000:]}\n")
         )
 
     def process_env(self, environment: Any) -> dict[str, str]:

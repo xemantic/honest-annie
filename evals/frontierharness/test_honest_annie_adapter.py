@@ -1,6 +1,7 @@
 # python3 -m unittest discover evals/frontierharness
 import asyncio
 import json
+import shlex
 import tempfile
 import unittest
 from pathlib import Path
@@ -345,6 +346,85 @@ class AgentTest(unittest.TestCase):
         self.assertNotIn("autoremove", command)
         self.assertLess(command.index("dpkg-query"), command.index("apt-get install"))
         self.assertLess(command.index("apt-get install"), command.index("apt-get purge"))
+
+    def test_prepares_the_python_of_the_intents_at_setup_when_asked_to(self):
+        # given a runner whose setup still reaches the network, e.g. Harbor in a Runta runtime
+        dist = Path(tempfile.mkdtemp()) / "honest-annie-runtime.tar.gz"
+        dist.write_bytes(b"distribution")
+        environment = FakeEnvironment()
+        agent = Agent(Path(tempfile.mkdtemp()), {"ANNIE_DIST": str(dist), "ANNIE_EGRESS_CA": "/nonexistent",
+                                                  "ANNIE_PYTHON_SETUP": "1"})
+
+        # when
+        asyncio.run(agent.setup(environment))
+
+        # then
+        prepared = [(command, user) for command, _, user in environment.commands if "jep==" in command]
+        # by bash, whose process substitution the command uses, whatever shell the environment executes with,
+        # into the virtual environment of the task, when it has one, as that is the Python Annie embeds then
+        self.assertEqual(prepared, [(f"bash -c {shlex.quote(adapter.python_install_command(task_venv=True))}", "root")])
+        # and what came of it is kept with the setup of the trial
+        self.assertIn("the Python of the intents:", (agent.logs_dir / "setup" / "honest-annie-install.txt").read_text())
+
+    def test_prepares_the_python_of_the_intents_in_the_virtual_environment_of_the_task(self):
+        # when
+        command = adapter.python_install_command(task_venv=True)
+
+        # then jep is installed into the VIRTUAL_ENV of the task image, whose packages the intents then import,
+        # and into a virtual environment of its own only when the task has none
+        self.assertIn('venv="${VIRTUAL_ENV:-}"', command)
+        self.assertLess(command.index('venv="${VIRTUAL_ENV:-}"'), command.index(f"venv={adapter.PYTHON_VENV} && python3 -m venv"))
+        self.assertIn(f'"$venv/bin/python" -m pip install --quiet --disable-pip-version-check jep=={adapter.JEP_VERSION}', command)
+        # a virtual environment of uv has no pip
+        self.assertIn(f'uv pip install --quiet --python "$venv/bin/python" jep=={adapter.JEP_VERSION}', command)
+        # what building jep needs, and the image may lack, is purged with the JDK afterwards
+        self.assertLess(command.index("gcc"), command.index("apt-get purge"))
+        self.assertLess(command.index("python3-dev"), command.index("apt-get purge"))
+        self.assertIn('find_spec("jep")', command)
+
+    def test_keeps_the_python_library_jep_is_linked_to_when_purging_what_built_it(self):
+        # when
+        command = adapter.python_install_command(task_venv=True)
+
+        # then the package of libpython, installed with the headers and purged with them, is installed again,
+        # and jep is checked to load its libraries, as the Python of the intents is unavailable without it
+        keep = command.index("keep=$(ldd")
+        purge = command.index("apt-get purge")
+        again = command.index("--no-install-recommends $keep")
+        self.assertLess(keep, purge)
+        self.assertLess(purge, again)
+        self.assertLess(again, command.index("! ldd \"$so\" | grep -q 'libpython.*not found'"))
+
+    def test_links_the_python_library_under_the_name_jep_opens_it_by(self):
+        # when
+        command = adapter.python_install_command(task_venv=True)
+
+        # then the unversioned name, e.g. libpython3.12.so, a link of the purged headers package,
+        # which jep opens to share the symbols of Python with the extension modules, e.g. numpy, exists again
+        again = command.index("--no-install-recommends $keep")
+        link = command.index('ln -s "$lib" "${lib%%.so*}.so"')
+        self.assertLess(again, link)
+        self.assertIn('[ -e "${lib%%.so*}.so" ] ||', command)
+
+    def test_prepares_the_python_of_the_intents_apart_from_the_task_at_build_time(self):
+        # when
+        command = adapter.python_install_command()
+
+        # then, as before, for Pier
+        self.assertNotIn("VIRTUAL_ENV", command)
+
+    def test_leaves_the_python_of_the_intents_to_the_image_of_the_task_by_default(self):
+        # given
+        dist = Path(tempfile.mkdtemp()) / "honest-annie-runtime.tar.gz"
+        dist.write_bytes(b"distribution")
+        environment = FakeEnvironment()
+        agent = Agent(Path(tempfile.mkdtemp()), {"ANNIE_DIST": str(dist), "ANNIE_EGRESS_CA": "/nonexistent"})
+
+        # when
+        asyncio.run(agent.setup(environment))
+
+        # then
+        self.assertFalse([command for command, _, _ in environment.commands if "jep==" in command])
 
     def test_runs_annie_with_the_python_prepared_at_build_time(self):
         # given

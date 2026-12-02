@@ -104,6 +104,15 @@ Compare the harnesses only with `--sandbox`, see [Without network](#without-netw
 given the network, `deepseek-v4_1-flash` recognized the TREC questions in both harnesses,
 and Prime Agent scored 1.00 in half a minute, on labels it downloaded.
 
+What a run with `deepseek-v4_1-flash` on local hardware needed, on 2026-11-30, its result being in the [README](../../README.md#results):
+
+- Prime Agent 0.10.5 fails to start its Python kernel under `--sandbox`, answering that it could not read the context, scored 0:
+  `export PRIME_AGENT_KERNEL_PYTHON=$HOME/.prime/agent/kernel-venv/bin/python` skips the check failing there.
+- `--parallel 1`, as the subagents of four tasks at once exceed the concurrent requests of the endpoint, 4 and 4 queued,
+  6 of 16 runs ending with HTTP 429.
+- No model served on this host, e.g. by Ollama: `--sandbox` allows the whole localhost,
+  and a run found `llama3.1:8b` there, labeling the items with it.
+
 What differs, and cannot be made the same:
 
 - Prime Agent answers in its last message, which the model writes token by token,

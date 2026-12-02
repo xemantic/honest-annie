@@ -71,15 +71,18 @@ chmod +x "$OUT/run-task.sh"
 
 # Registers the adapters with both runners: a custom agent of Harbor and Pier is any class
 # importable by their Python, which a .pth file in the site-packages of each uv tool provides.
-tools=$(uv tool dir)
-for tool in harbor datacurve-pier; do
-  python="$tools/$tool/bin/python"
-  [ -x "$python" ] || { echo "no uv tool $tool at $tools/$tool" >&2; exit 1; }
-  site=$("$python" -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')
-  echo "$OUT" > "$site/honest_annie.pth"
-done
-"$tools/harbor/bin/python" -c 'import honest_annie_harbor; print("harbor agent:", honest_annie_harbor.HonestAnnie.import_path())'
-"$tools/datacurve-pier/bin/python" -c 'import honest_annie_pier; print("pier agent:", honest_annie_pier.HonestAnnie.import_path())'
+# Not for v1.1.sh, which only takes the distribution out of the runtime: ANNIE_REGISTER=0.
+if [ "${ANNIE_REGISTER:-1}" = 1 ]; then
+  tools=$(uv tool dir)
+  for tool in harbor datacurve-pier; do
+    python="$tools/$tool/bin/python"
+    [ -x "$python" ] || { echo "no uv tool $tool at $tools/$tool" >&2; exit 1; }
+    site=$("$python" -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')
+    echo "$OUT" > "$site/honest_annie.pth"
+  done
+  "$tools/harbor/bin/python" -c 'import honest_annie_harbor; print("harbor agent:", honest_annie_harbor.HonestAnnie.import_path())'
+  "$tools/datacurve-pier/bin/python" -c 'import honest_annie_pier; print("pier agent:", honest_annie_pier.HonestAnnie.import_path())'
+fi
 
 # The distribution runs on its own, with no JDK, as it will in the task containers.
 check=$(mktemp -d)

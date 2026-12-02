@@ -91,6 +91,10 @@ see [DEVELOPMENT.md](DEVELOPMENT.md#markdown-soft-wrapping-in-the-ide) for how t
 - Two equal alterations of a `Constitution` are not `==`, as `created` is stamped at creation: compare constitutions by `id`, which leaves `created` out.
 - `./gradlew test` runs only the JVM modules: the tests of the multiplatform ones, e.g. `honest-annie-api` and `honest-annie-protocol`, run by `allTests` (or `jvmTest`).
 
+- Harbor sets the `env` of an agent of a job config over the environment of every command the agent executes in the task,
+  so a variable the adapter rewrites for the task, e.g. `ANNIE_CONSTITUTION`, a path on the host becoming a path in the task,
+  must reach the adapter through the environment of the runner, never through that `env`, see `v1.1.sh`.
+
 ### Model APIs
 
 - Some OpenAI-compatible proxies apply `stop` sequences to reasoning content too, so a `<golem:stop/>` stop sequence kills generation inside the thinking block; detect the stop tag client-side instead.
