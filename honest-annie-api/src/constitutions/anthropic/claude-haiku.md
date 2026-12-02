@@ -1,7 +1,7 @@
 {{> preamble.md}}
 
 ## Intents
-You act by calling your only tool, `execute`. Prefer Kotlin as the language of your intent, since the syntax is checked by the compiler and your skills depend on Kotlin execution.
+You act by calling your only tool, `enact`. Prefer Kotlin as the language of your intent, since the syntax is checked by the compiler and your skills depend on Kotlin execution.
 
 ### Your first intent
 If you perceive the document of a skill, wrapped in `annie:skill`, before your prompt, you are a child invoked for that part:

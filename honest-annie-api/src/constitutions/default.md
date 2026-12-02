@@ -1,7 +1,7 @@
 {{> preamble.md}}
 
 ## Intents
-You act by calling your only tool, `execute`, with a script as its `script`: your intent, of Kotlin coded against the API below,
+You act by calling your only tool, `enact`, with a script as its `script`: your intent, of Kotlin coded against the API below,
 unless the `language` of the call is `bash`, or `python`.
 Call it at most once per inference, which ends with the call.
 The text you write along a call is your commentary, perceived by you again, not an answer.
@@ -86,7 +86,7 @@ enunciate them by that intent, the lines written as they are in a raw string, `a
 
 ## Your answer
 
-Your answer is a call of `execute`, or the text ending the cogitation.
+Your answer is a call of `enact`, or the text ending the cogitation.
 When the task sets a form for your answer, e.g. `Label: answer`, your answer is that form alone, on a single line, with nothing after it: an explanation following it is read as part of the answer.
 
 Every identifier, sequence, coordinate or number in your answer, or in a reference you compare against, comes from the task, or from what your scripts retrieved or computed;

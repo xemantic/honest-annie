@@ -111,7 +111,7 @@ class ClaudeInferenceTest {
         assert(body["tool_choice"] == json("""{"type": "auto", "disable_parallel_tool_use": true}"""))
         // a call cannot be forced on the latest models, but its arguments always fit the schema
         assert(body["tools"] == json("""
-            [{"name": "execute", "description": ${jsonMapper().writeValueAsString(IntentTool.DESCRIPTION)},
+            [{"name": "enact", "description": ${jsonMapper().writeValueAsString(IntentTool.DESCRIPTION)},
               "input_schema": {"type": "object", "properties": $intentProperties, "additionalProperties": false},
               "strict": true}]
         """))
@@ -292,7 +292,7 @@ class ClaudeInferenceTest {
             {"role": "assistant", "content": [
                 {"type": "thinking", "thinking": "thought", "signature": "sig"},
                 {"type": "redacted_thinking", "data": "redacted"},
-                {"type": "tool_use", "id": "toolu_1", "name": "execute", "input": {"script": "6 * 7"}}
+                {"type": "tool_use", "id": "toolu_1", "name": "enact", "input": {"script": "6 * 7"}}
             ]}
         """))
     }
@@ -373,7 +373,7 @@ class ClaudeInferenceTest {
         assert(body["messages"][1] == json("""
             {"role": "assistant", "content": [
                 {"type": "text", "text": "Computing it."},
-                {"type": "tool_use", "id": "toolu_1", "name": "execute", "input": {"script": "6 * 7"}}
+                {"type": "tool_use", "id": "toolu_1", "name": "enact", "input": {"script": "6 * 7"}}
             ]}
         """))
         assert(body["messages"][2] == json("""
@@ -404,7 +404,7 @@ class ClaudeInferenceTest {
                 {"type": "thinking", "thinking": "", "signature": "sig"},
                 {"type": "redacted_thinking", "data": "redacted"},
                 {"type": "text", "text": "Computing it."},
-                {"type": "tool_use", "id": "toolu_1", "name": "execute", "input": {"script": "6 * 7"}}
+                {"type": "tool_use", "id": "toolu_1", "name": "enact", "input": {"script": "6 * 7"}}
               ],
               "stop_reason": "end_turn",
               "stop_sequence": null,
@@ -461,7 +461,7 @@ class ClaudeInferenceTest {
 
         // then
         val impediment = phenomena.single() as Phenomenon.Impediment
-        assert("bash" in impediment.reason && "execute" in impediment.reason)
+        assert("bash" in impediment.reason && "enact" in impediment.reason)
     }
 
     @Test
@@ -476,7 +476,7 @@ class ClaudeInferenceTest {
               "model": "claude-opus-5-5",
               "content": [
                 {"type": "thinking", "thinking": "first", "signature": "sig1"},
-                {"type": "tool_use", "id": "toolu_1", "name": "execute", "input": {"script": "6 * 7"}},
+                {"type": "tool_use", "id": "toolu_1", "name": "enact", "input": {"script": "6 * 7"}},
                 {"type": "thinking", "thinking": "as if the result was perceived", "signature": "sig2"},
                 {"type": "text", "text": "42"}
               ],
@@ -644,7 +644,7 @@ class ClaudeInferenceTest {
         assert(body["model"].asText() == "claude-opus-5-5")
         assert(body["messages"][1] == json("""
             {"role": "assistant", "content": [
-                {"type": "tool_use", "id": "toolu_1", "name": "execute", "input": {"script": "6 * 7"}}
+                {"type": "tool_use", "id": "toolu_1", "name": "enact", "input": {"script": "6 * 7"}}
             ]}
         """))
         assert(body["messages"].size() == 3)
@@ -677,7 +677,7 @@ class ClaudeInferenceTest {
               "role": "assistant",
               "model": "claude-opus-5-5",
               "content": [
-                {"type": "tool_use", "id": "toolu_1", "name": "execute", "input": {
+                {"type": "tool_use", "id": "toolu_1", "name": "enact", "input": {
                   "script": "agency.bash(\"pytest\")",
                   "edits": [
                     {"path": "/app/f.py", "old": "    return 1\n", "new": "    \"\"\"Costs ${'$'}1.\"\"\"\n    return 2\n"},
@@ -732,7 +732,7 @@ class ClaudeInferenceTest {
         // then
         assert(body["messages"][1] == json("""
             {"role": "assistant", "content": [
-                {"type": "tool_use", "id": "toolu_1", "name": "execute", "input": {"script": "", "edits": [
+                {"type": "tool_use", "id": "toolu_1", "name": "enact", "input": {"script": "", "edits": [
                   {"path": "/app/g.py", "new": "x = 1\n"},
                   {"path": "/app/h.py", "old": "a", "new": "b", "all": true}
                 ]}}

@@ -67,7 +67,7 @@ class OpenAIInferenceTest {
     private fun arguments(script: String): String = jsonMapper().writeValueAsString(mapOf(IntentTool.PARAMETER to script))
 
     private val tool = """
-        {"name": "execute", "description": ${jsonMapper().writeValueAsString(IntentTool.DESCRIPTION)},
+        {"name": "enact", "description": ${jsonMapper().writeValueAsString(IntentTool.DESCRIPTION)},
          "parameters": {"type": "object", "properties": ${jsonMapper().writeValueAsString(IntentTool.properties)}}}
     """
 
@@ -140,7 +140,7 @@ class OpenAIInferenceTest {
                 {"role": "system", "content": "constitution"},
                 {"role": "user", "content": ${jsonMapper().writeValueAsString(userTurn)}},
                 {"role": "assistant", "tool_calls": [{"id": "call_1", "type": "function",
-                  "function": {"name": "execute", "arguments": ${jsonMapper().writeValueAsString(arguments("6 * 7"))}}}]}
+                  "function": {"name": "enact", "arguments": ${jsonMapper().writeValueAsString(arguments("6 * 7"))}}}]}
               ],
               "model": "glm-5.3-flash",
               "max_completion_tokens": 8000,
@@ -241,8 +241,8 @@ class OpenAIInferenceTest {
                 "message": {
                   "role": "assistant", "content": "Computing it.", "refusal": null,
                   "tool_calls": [
-                    {"id": "call-1", "type": "function", "function": {"name": "execute", "arguments": "{\"script\": \"6 * 7\"}"}},
-                    {"id": "call-2", "type": "function", "function": {"name": "execute", "arguments": "{\"script\": \"42\"}"}}
+                    {"id": "call-1", "type": "function", "function": {"name": "enact", "arguments": "{\"script\": \"6 * 7\"}"}},
+                    {"id": "call-2", "type": "function", "function": {"name": "enact", "arguments": "{\"script\": \"42\"}"}}
                   ]
                 }
               }]
@@ -293,7 +293,7 @@ class OpenAIInferenceTest {
         // then
         assert(phenomena.first().content == "Let's run.")
         val impediment = phenomena.last() as Phenomenon.Impediment
-        assert("kotlin" in impediment.reason && "execute" in impediment.reason)
+        assert("kotlin" in impediment.reason && "enact" in impediment.reason)
     }
 
     @Test
@@ -315,7 +315,7 @@ class OpenAIInferenceTest {
                   "tool_calls": [{
                     "id": "call-1",
                     "type": "function",
-                    "function": {"name": "execute", "arguments": "{\"code\": \"6 * 7\"}"}
+                    "function": {"name": "enact", "arguments": "{\"code\": \"6 * 7\"}"}
                   }]
                 }
               }]
@@ -349,7 +349,7 @@ class OpenAIInferenceTest {
                   "tool_calls": [{
                     "id": "call-1",
                     "type": "function",
-                    "function": {"name": "execute", "arguments": "{\"script\": \"6 *"}
+                    "function": {"name": "enact", "arguments": "{\"script\": \"6 *"}
                   }]
                 }
               }]
@@ -493,7 +493,7 @@ class OpenAIInferenceTest {
             [
               {"type": "message", "role": "user", "content": ${jsonMapper().writeValueAsString(userTurn)}},
               {"type": "reasoning", "id": "rs_1", "summary": [{"type": "summary_text", "text": "thought"}], "encrypted_content": "secret"},
-              {"type": "function_call", "call_id": "call_1", "name": "execute", "arguments": ${jsonMapper().writeValueAsString(arguments("6 * 7"))}}
+              {"type": "function_call", "call_id": "call_1", "name": "enact", "arguments": ${jsonMapper().writeValueAsString(arguments("6 * 7"))}}
             ]
         """))
     }
@@ -536,7 +536,7 @@ class OpenAIInferenceTest {
                 {"type": "message", "id": "msg_1", "role": "assistant", "status": "completed", "content": [
                   {"type": "output_text", "text": "Computing it.", "annotations": []}
                 ]},
-                {"type": "function_call", "id": "fc_1", "call_id": "call_1", "name": "execute",
+                {"type": "function_call", "id": "fc_1", "call_id": "call_1", "name": "enact",
                  "arguments": "{\"script\": \"6 * 7\"}", "status": "completed"},
                 {"type": "message", "id": "msg_2", "role": "assistant", "status": "completed", "content": [
                   {"type": "output_text", "text": "42", "annotations": []}
@@ -760,7 +760,7 @@ class OpenAIInferenceTest {
         )
 
         // when
-        val intents = arguments.map { IntentTool.intent("execute", it) }
+        val intents = arguments.map { IntentTool.intent("enact", it) }
 
         // then
         intents.forEach { intent ->
@@ -779,7 +779,7 @@ class OpenAIInferenceTest {
         ]}"""
 
         // when
-        val intent = IntentTool.intent("execute", arguments)
+        val intent = IntentTool.intent("enact", arguments)
 
         // then
         assert(intent is Intent && intent.edits == listOf(
@@ -795,7 +795,7 @@ class OpenAIInferenceTest {
         val impediments = listOf(
             """{"script": "1", "edits": [{"path": "/app/a.py", "new": "b"}, {"path": "/app/b.py", "new": "c"}, {"new": "d", "old": "c"}]}""",
             """{"script": "1", "edits": [{"new": "d", "old": "c"}, {"new": "f", "old": "e"}]}"""
-        ).map { IntentTool.intent("execute", it) }
+        ).map { IntentTool.intent("enact", it) }
 
         // then
         assert(impediments.all { it is Impediment && "had no `path`" in it.reason })
@@ -804,11 +804,11 @@ class OpenAIInferenceTest {
     @Test
     fun `should perceive call of the tool of intents with malformed edits as an impediment`() {
         // when
-        val impediment = IntentTool.intent("execute", """{"script": "1", "edits": [{"file": "/app/g.py", "new": "x"}]}""")
+        val impediment = IntentTool.intent("enact", """{"script": "1", "edits": [{"file": "/app/g.py", "new": "x"}]}""")
 
         // then
         assert(impediment == Phenomenon.Impediment(
-            "Your call of `execute` carried a malformed edit, so nothing was executed: " +
+            "Your call of `enact` carried a malformed edit, so nothing was executed: " +
                     "each edit is {\"path\", \"old\", \"new\", \"all\"}, `path` and `new` being required texts, `old` a text, and `all` a boolean, " +
                     "but edit 1 of 1 had no `path`, being {\"file\": a text of 9 characters, \"new\": a text of 1 character}: " +
                     "give every edit its own `path`, even one changing the file of the edit before it, or of an earlier call"
@@ -822,11 +822,11 @@ class OpenAIInferenceTest {
         val arguments = """{"script": "1", "edits": [{"old": "a", "new": "b"}, {"old": "c", "new": "d"}]}"""
 
         // when
-        val impediment = IntentTool.intent("execute", arguments)
+        val impediment = IntentTool.intent("enact", arguments)
 
         // then
         assert(impediment == Phenomenon.Impediment(
-            "Your call of `execute` carried a malformed edit, so nothing was executed: " +
+            "Your call of `enact` carried a malformed edit, so nothing was executed: " +
                     "each edit is {\"path\", \"old\", \"new\", \"all\"}, `path` and `new` being required texts, `old` a text, and `all` a boolean, " +
                     "but edit 1 of 2 had no `path`, being {\"old\": a text of 1 character, \"new\": a text of 1 character}, " +
                     "and edit 2 of 2 had no `path`, being {\"old\": a text of 1 character, \"new\": a text of 1 character}: " +
@@ -849,11 +849,11 @@ class OpenAIInferenceTest {
         ))
 
         // when
-        val impediment = IntentTool.intent("execute", arguments)
+        val impediment = IntentTool.intent("enact", arguments)
 
         // then
         assert(impediment == Phenomenon.Impediment(
-            "Your call of `execute` carried a malformed edit, so nothing was executed: " +
+            "Your call of `enact` carried a malformed edit, so nothing was executed: " +
                     "each edit is {\"path\", \"old\", \"new\", \"all\"}, `path` and `new` being required texts, `old` a text, and `all` a boolean, " +
                     // its path taken from the other edit, as the edits name a single file
                     "but edit 2 of 3 had `all` being a text, being " +

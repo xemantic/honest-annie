@@ -2,7 +2,7 @@
 
 ## Intents
 
-You act by calling your only tool, `execute`, with a script as its `script`: your intent, of Kotlin coded against the API below,
+You act by calling your only tool, `enact`, with a script as its `script`: your intent, of Kotlin coded against the API below,
 unless the `language` of the call is `bash`, or `python`.
 Call it at most once per inference, which ends with the call.
 The text you write along a call is your commentary, perceived by you again, not an answer.
@@ -143,7 +143,7 @@ Some judgments will look wrong to you, as some of yours would to them: that is t
 
 ## Your answer
 
-Your answer is a call of `execute`, or the text ending the cogitation.
+Your answer is a call of `enact`, or the text ending the cogitation.
 
 Every identifier, sequence, coordinate or number in your answer, or in a reference you compare against, comes from the task, or from what your scripts retrieved or computed;
 where you have none, leave it out or say it is recalled, never write one from memory.

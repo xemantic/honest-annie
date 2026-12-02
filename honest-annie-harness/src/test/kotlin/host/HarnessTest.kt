@@ -756,7 +756,7 @@ class HarnessTest {
             Cognized(
                 if (perceived.size == 1) listOf(
                     text("Found it: the retry frame."),
-                    Phenomenon.Impediment("Your call of execute carried no script")
+                    Phenomenon.Impediment("Your call of enact carried no script")
                 )
                 else listOf(text("The answer is 42.")),
                 Inference(model = "scripted", provider = "test", tokens = emptyMap())
@@ -771,7 +771,7 @@ class HarnessTest {
         assert(perceived.size == 2)
         val response = perceived[1].enunciations.last()
         assert(response.actant.type == Actant.Type.COMPUTER)
-        assert(response.phenomena.first() == Phenomenon.Impediment("Your call of execute carried no script"))
+        assert(response.phenomena.first() == Phenomenon.Impediment("Your call of enact carried no script"))
     }
 
     @Test

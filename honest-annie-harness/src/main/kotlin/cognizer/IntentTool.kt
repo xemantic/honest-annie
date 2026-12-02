@@ -45,11 +45,11 @@ object IntentTool {
 
     private val mapper = ObjectMapper()
 
-    const val NAME: String = "execute"
+    const val NAME: String = "enact"
 
     const val PARAMETER: String = "script"
 
-    const val DESCRIPTION: String = "Executes your intent: the edits of files, applied first, and a script, " +
+    const val DESCRIPTION: String = "Enacts your intent: the edits of files, applied first, and a script, " +
             "of Kotlin coded against the API of the constitution, of bash, or of Python. " +
             "Its result is where the edits were applied, and what the script evaluated to, or printed, or the error failing it, " +
             "followed by the outcomes of the cogitations it invoked, once all of them rest, " +
@@ -134,7 +134,7 @@ object IntentTool {
      * the language a string of the names of [Phenomenon.Intent.Language], added here, as the enum of the API carries no names of its serialization.
      */
     @Suppress("UNCHECKED_CAST")
-    val properties: Map<String, Any> = (schema.getValue("properties") as Map<String, Any>).mapValues { (name, property) ->
+    val properties: Map<String, Any> = (schema.getValue("properties") as Map<String, Any>).mapValues { [name, property] ->
         if (name != LANGUAGE) property else (property as Map<String, Any>).let { language ->
             buildMap {
                 put("type", language.getValue("type"))
@@ -148,12 +148,12 @@ object IntentTool {
     fun input(intent: Phenomenon.Intent): Map<String, Any> = buildMap {
         // in the order of the properties of the input, see Input
         intent.repl?.let { put(REPL, it) }
-        if (intent.edits.isNotEmpty()) put(EDITS, intent.edits.map { edit ->
+        if (intent.edits.isNotEmpty()) put(EDITS, intent.edits.map { (val path, val new, val old, val all) ->
             buildMap {
-                put("path", edit.path)
-                edit.old?.let { put("old", it) }
-                put("new", edit.new)
-                if (edit.all) put("all", true)
+                put("path", path)
+                old?.let { put("old", it) }
+                put("new", new)
+                if (all) put("all", true)
             }
         })
         if (intent.language != Phenomenon.Intent.Language.KOTLIN) put(LANGUAGE, intent.language.id)
@@ -268,7 +268,7 @@ object IntentTool {
      */
     private fun JsonNode.malformation(shape: JsonNode = this): String {
         if (!isObject) return "was not an object, but ${described()}"
-        val defects = listOf("path" to true, "new" to true, "old" to false).mapNotNull { (key, required) ->
+        val defects = listOf("path" to true, "new" to true, "old" to false).mapNotNull { [key, required] ->
             val value = get(key)
             when {
                 value == null -> if (required) "no `$key`" else null

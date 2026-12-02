@@ -88,7 +88,7 @@ class IntentToolTest {
     @Test
     fun `should express intent of the language and timeout of the call`() {
         // when
-        val intent = IntentTool.intent("execute", """{"script": "print(1)", "language": "python", "timeout": 1.5}""")
+        val intent = IntentTool.intent("enact", """{"script": "print(1)", "language": "python", "timeout": 1.5}""")
 
         // then
         assert(intent is Intent
@@ -100,7 +100,7 @@ class IntentToolTest {
     @Test
     fun `should express Kotlin intent of no timeout by default`() {
         // when
-        val intent = IntentTool.intent("execute", """{"script": "6 * 7"}""")
+        val intent = IntentTool.intent("enact", """{"script": "6 * 7"}""")
 
         // then
         assert(intent is Intent && intent.language == Phenomenon.Intent.Language.KOTLIN && intent.timeout == null)
@@ -109,7 +109,7 @@ class IntentToolTest {
     @Test
     fun `should read language of any case, and numbers sent as texts`() {
         // when
-        val intent = IntentTool.intent("execute", """{"script": "ls", "language": "Bash", "timeout": "30"}""")
+        val intent = IntentTool.intent("enact", """{"script": "ls", "language": "Bash", "timeout": "30"}""")
 
         // then
         assert(intent is Intent && intent.language == Phenomenon.Intent.Language.BASH && intent.timeout == 30.seconds)
@@ -118,7 +118,7 @@ class IntentToolTest {
     @Test
     fun `should read script given another name along the language`() {
         // when
-        val intent = IntentTool.intent("execute", """{"code": "print(1)", "language": "python"}""")
+        val intent = IntentTool.intent("enact", """{"code": "print(1)", "language": "python"}""")
 
         // then
         assert(intent is Intent && intent.script == "print(1)" && intent.language == Phenomenon.Intent.Language.PYTHON)
@@ -127,22 +127,22 @@ class IntentToolTest {
     @Test
     fun `should impede call of unknown language, executing nothing`() {
         // when
-        val impediment = IntentTool.intent("execute", """{"script": "puts 42", "language": "ruby"}""")
+        val impediment = IntentTool.intent("enact", """{"script": "puts 42", "language": "ruby"}""")
 
         // then
         assert(impediment == Phenomenon.Impediment(
-            "Your call of `execute` carried the `language` \"ruby\", rather than one of kotlin, bash, python, so nothing was executed."
+            "Your call of `enact` carried the `language` \"ruby\", rather than one of kotlin, bash, python, so nothing was executed."
         ))
     }
 
     @Test
     fun `should impede call of timeout which is not a positive number, executing nothing`() {
         // when
-        val timeout = IntentTool.intent("execute", """{"script": "6 * 7", "timeout": "soon"}""")
+        val timeout = IntentTool.intent("enact", """{"script": "6 * 7", "timeout": "soon"}""")
 
         // then
         assert(timeout == Phenomenon.Impediment(
-            "Your call of `execute` carried the `timeout` \"soon\", rather than a positive number of seconds, so nothing was executed."
+            "Your call of `enact` carried the `timeout` \"soon\", rather than a positive number of seconds, so nothing was executed."
         ))
     }
 
@@ -164,7 +164,7 @@ class IntentToolTest {
     @Test
     fun `should express intent of the REPL of the call`() {
         // when
-        val intent = IntentTool.intent("execute", """{"repl": " scratch ", "script": "nvidia-smi", "language": "bash"}""")
+        val intent = IntentTool.intent("enact", """{"repl": " scratch ", "script": "nvidia-smi", "language": "bash"}""")
 
         // then
         assert(intent is Intent && intent.repl == "scratch")
@@ -173,11 +173,11 @@ class IntentToolTest {
     @Test
     fun `should impede call of REPL which is not a text, executing nothing`() {
         // when
-        val impediment = IntentTool.intent("execute", """{"repl": 7, "script": "6 * 7"}""")
+        val impediment = IntentTool.intent("enact", """{"repl": 7, "script": "6 * 7"}""")
 
         // then
         assert(impediment == Phenomenon.Impediment(
-            "Your call of `execute` carried the `repl` 7, rather than the name of a REPL, so nothing was executed."
+            "Your call of `enact` carried the `repl` 7, rather than the name of a REPL, so nothing was executed."
         ))
     }
 
