@@ -118,7 +118,8 @@ interface ScriptExecutor : AutoCloseable {
  * the cogitations it [invoked], in their order, see [Agency.invoke], to be unfolded by the host,
  * the [contents] of the texts and data it created, by their refs, to be kept by the host, see [Contents.keepAll],
  * the names of the [skills] it used, in their order, see [Agency.use], whose documents the harness responds with,
- * and whether it [rests] its cogitation, see [Agency.rest].
+ * and whether it [rests] its cogitation: a Kotlin intent does, when nothing it enunciated is perceived by its cogitation, see [Agency.enunciate],
+ * its value then enunciated to the invoker, named `result`, and it neither invoked, nor failed, nor impeded.
  */
 data class ExecutedIntent(
     val result: List<Phenomenon>,

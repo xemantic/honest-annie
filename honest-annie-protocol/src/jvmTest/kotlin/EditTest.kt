@@ -256,6 +256,19 @@ class EditTest {
     }
 
     @Test
+    fun `should create the missing directories of a file written whole`() {
+        // given
+        val created = createTempDirectory().resolve("parts/deeper/part1.txt")
+
+        // when
+        val edited = applyEdits(listOf(Edit(path = created.toString(), new = "part 1\n")))
+
+        // then
+        assert(edited == "Wrote $created, 1 lines")
+        assert(created.readText() == "part 1\n")
+    }
+
+    @Test
     fun `should apply no edit when one of them fails, naming it`() {
         // given
         val file = file()

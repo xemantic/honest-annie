@@ -48,7 +48,7 @@ class IntentToolTest {
                  "type": "object",
                  "properties": {
                    "path": {"type": "string", "description": "The path of the file, absolute, or relative to the working directory of the scripts, given in every edit, even one changing the file of the edit before it."},
-                   "old": {"type": "string", "description": "The text to replace, exactly as in the file, whitespace included, occurring once unless `all`: omitted, the `new` text is written as the whole file, created when absent."},
+                   "old": {"type": "string", "description": "The text to replace, exactly as in the file, whitespace included, occurring once unless `all`: omitted, the `new` text is written as the whole file, created when absent, with its directories."},
                    "new": {"type": "string", "description": "The text replacing the `old` one, or the whole file without it."},
                    "all": {"type": "boolean", "description": "Whether to replace every occurrence of the `old` text, rather than its only one."}
                  },

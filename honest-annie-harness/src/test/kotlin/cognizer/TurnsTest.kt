@@ -30,6 +30,7 @@ import com.xemantic.annie.Cogitation
 import com.xemantic.annie.Constitution
 import com.xemantic.annie.Enunciation
 import com.xemantic.annie.Inference
+import com.xemantic.annie.Perceiver
 import com.xemantic.annie.Phenomenon
 import com.xemantic.annie.skill
 import com.xemantic.kotlin.test.assert
@@ -250,8 +251,8 @@ class TurnsTest {
                     invocation = "judge",
                     phenomena = listOf(
                         text("3 judged").copy(name = "summary"),
-                        text("1: NUM\n2: LOC\n3: NUM", "text/plain").copy(perceived = false, name = "judgments"),
-                        data(redPixelPng, "image/png").copy(perceived = false, name = "pixel")
+                        text("1: NUM\n2: LOC\n3: NUM", "text/plain").copy(perceivedBy = Perceiver.NONE, name = "judgments"),
+                        data(redPixelPng, "image/png").copy(perceivedBy = Perceiver.NONE, name = "pixel")
                     )
                 )
             )
@@ -284,7 +285,7 @@ class TurnsTest {
         // given
         val invoking = Phenomenon.Intent(script = "agency.invoke(\"judge\", \"judge\")", id = "call_1")
         val reading = Phenomenon.Intent(script = "agency.readText(\"judge/judgments\")", id = "call_2")
-        val judgments = text("1: NUM", "text/plain").copy(perceived = false, name = "judgments")
+        val judgments = text("1: NUM", "text/plain").copy(perceivedBy = Perceiver.NONE, name = "judgments")
         val invoked = Cogitation(
             constitution = Constitution("", "test-model"),
             enunciations = listOf(

@@ -18,9 +18,9 @@
 
 package com.xemantic.annie.harness
 
-import com.xemantic.annie.Actant
 import com.xemantic.annie.Cogitation
 import com.xemantic.annie.Enunciation
+import com.xemantic.annie.Perceiver
 import com.xemantic.annie.Phenomenon
 
 // Kept out of Harness.kt, so that they are not pasted into the document of the harness skill, see `generateConstitution`.
@@ -31,19 +31,28 @@ operator fun Cogitation.plus(enunciation: Enunciation): Cogitation = copy(
 )
 
 /**
- * The enunciations of this cogitation addressed to its invoker once it rests, see `Agency.rest`: the last ones resting it in a row, see [Enunciation.rests],
+ * The enunciations of this cogitation addressed to its invoker once it rests: the last ones resting it in a row, see [Enunciation.rests],
  * e.g. what the intent resting it enunciated, or the text of the inference answering without an intent,
  * and never what an earlier intent enunciated, perceived only by the cogitation itself.
- * None, when its last intent rests it only once the cogitations it invoked rest, having enunciated nothing itself.
  */
 val Cogitation.outputEnunciations: List<Enunciation> get() {
-    // from its last intent, as an intent resting with the outcomes of the cogitations it invoked may enunciate nothing
+    // from its last intent, so that what rested it before it was progressed again is no output of it
     val step = enunciations.drop(enunciations.indexOfLast { enunciation -> enunciation.phenomena.any { it is Intent } }.coerceAtLeast(0))
     val end = step.indexOfLast { it.rests }
     val start = step.take(end + 1).indexOfLast { !it.rests } + 1
     return step.subList(start, end + 1)
 }
 
-/** The phenomena of the [outputEnunciations] of this cogitation, in their order, without the monologues, and an intent cut short. */
+/**
+ * The phenomena of the [outputEnunciations] of this cogitation, in their order, without the monologues, and an intent cut short,
+ * as its invoker perceives them: whole, what was enunciated to it, see [Perceiver.INVOKER], and only as markup, what is perceived by none.
+ */
 val Cogitation.output: List<Phenomenon> get() = outputEnunciations.flatMap { it.phenomena }
     .filter { it !is Monologue && it !is Intent }
+    .map {
+        when (it) {
+            is Text if it.perceivedBy == Perceiver.INVOKER -> it.copy(perceivedBy = Perceiver.SELF)
+            is Data if it.perceivedBy == Perceiver.INVOKER -> it.copy(perceivedBy = Perceiver.SELF)
+            else -> it
+        }
+    }

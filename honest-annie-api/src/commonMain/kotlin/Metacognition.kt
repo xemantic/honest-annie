@@ -74,7 +74,7 @@ data class Cogitation(
  * @property id unique within its cogitation, the [responseId] of what it responds to,
  * so that enunciating the same response again is recognized as such.
  * @property invocation the name of the invocation this enunciation is the outcome of, see [Agency.invoke], `null` when it is none.
- * @property rests whether it rests its cogitation, see [Agency.rest], its phenomena being perceived by the cogitation which invoked it.
+ * @property rests whether it rests its cogitation, its phenomena being perceived by the cogitation which invoked it.
  * @property inference the inference expressing this enunciation, `null` when it was not inferred.
  * Never perceived by the cognizer, so that the rendering of past turns never changes.
  */
@@ -125,7 +125,7 @@ sealed interface Phenomenon {
         enum class Language { KOTLIN, BASH, PYTHON }
     }
     /**
-     * @property perceived false when only its markup is perceived, its [name], [length] and [lines], its content read by [Agency.readText]
+     * @property perceivedBy other than [Perceiver.SELF] when only its markup is perceived, its [name], [length] and [lines], its content read by [Agency.readText]
      * @property name given when enunciated, see [Agency.enunciate]
      */
     @Serializable
@@ -134,15 +134,15 @@ sealed interface Phenomenon {
         val length: Int,
         val lines: Int,
         val contentType: String = "text/markdown",
-        val perceived: Boolean = true,
+        val perceivedBy: Perceiver = Perceiver.SELF,
         val name: String? = null
     ) : Phenomenon
     /** The document of the skill of the [name], perceived once it is used, see [Agency.use], or before the prompt of a cogitation invoked using it */
     @Serializable
     data class Skill(val name: String, val ref: String) : Phenomenon
-    /** e.g. image, PDF, etc., [perceived] and [name]d like a [Text] */
+    /** e.g. image, PDF, etc., [perceivedBy] and [name]d like a [Text] */
     @Serializable
-    data class Data(val ref: String, val size: Long, val contentType: String, val perceived: Boolean = true, val name: String? = null) : Phenomenon
+    data class Data(val ref: String, val size: Long, val contentType: String, val perceivedBy: Perceiver = Perceiver.SELF, val name: String? = null) : Phenomenon
     /** What impeded an intent, as the [reason] for it, see [Agency.impede]. */
     @Serializable
     data class Impediment(val reason: String) : Phenomenon

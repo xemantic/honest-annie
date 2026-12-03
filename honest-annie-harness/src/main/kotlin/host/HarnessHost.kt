@@ -265,8 +265,6 @@ class HarnessHost(
             val inferred = CopyOnWriteArrayList<Enunciation>()
             runtime.inferred = inferred
             val invoked = CopyOnWriteArrayList<Invocation>()
-            // whether the intent of the step rests, see Agency.rest
-            var rests = false
             // the computers of the tree, keeping what each intent invoked, to be dispatched once the step is settled
             val executor = object : ScriptExecutor by runtime.computers {
                 override suspend fun execute(
@@ -279,19 +277,15 @@ class HarnessHost(
                 ): ExecutedIntent = runtime.computers.execute(intent, metacognition, usedSkills, skills, constitution, repl).also { executed ->
                         executed.invoked.forEach { runtime.intents[it.id] = intent.id }
                         invoked += executed.invoked
-                        rests = executed.rests
                     }
             }
             val failure = try {
                 val unfoldedCogitation = unfold(recordingCognizer(id, runtime), executor, metacognition, contents, skills) {
                     Allowance(tokens = tokenBudget, spentTokens = runtime.spent.get(), time = timeLimit, started = runtime.started)
                 }
-                // the response to an intent which invoked, and did not fail
-                val response = unfoldedCogitation.enunciations.last()
                 unfolding = unfolding.copy(
                     cogitation = unfoldedCogitation,
-                    invoked = unfolding.invoked + invoked,
-                    resting = rests && invoked.isNotEmpty() && response.respondsTo != null && response.phenomena.none { it is Impediment }
+                    invoked = unfolding.invoked + invoked
                 )
                 null
             } catch (e: CancellationException) {
@@ -341,16 +335,14 @@ class HarnessHost(
     private suspend fun settle(
         unfolding: Unfolding,
         runtime: Runtime,
-        discarded: List<Enunciation>,
-        forwarded: List<Enunciation>? = null
+        discarded: List<Enunciation>
     ) {
         store.save(unfolding)
         runtime.recorder?.record(unfolding.cogitation, discarded)
         val cogitation = unfolding.cogitation
         when {
             unfolding.awaited.isNotEmpty() -> dispatch(unfolding, runtime)
-            // its last enunciation rests it, or its intent did, once the cogitations it invoked rested, see Unfolding.resting
-            forwarded != null || cogitation.enunciations.lastOrNull()?.rests == true -> rested(unfolding, runtime, extra = null, forwarded = forwarded.orEmpty())
+            cogitation.enunciations.lastOrNull()?.rests == true -> rested(unfolding, runtime, extra = null)
             else -> {
                 logger.info { "[${unfolding.id}] Unfolded to ${cogitation.enunciations.size} enunciation(s), queued for the next step" }
                 runtime.queue.send(unfolding.id)
@@ -493,12 +485,9 @@ class HarnessHost(
 
     /**
      * Delivers the output of the rested [unfolding] to its invoker, see [Cogitation.output],
-     * or, when the host impeded it, only the phenomena of the [extra] enunciation telling why,
-     * followed by the [forwarded] outcomes of the cogitations its resting intent invoked, see [Unfolding.resting],
-     * each named by the path of its invocation from the one of the unfolding, e.g. `middle/leaf`, see [Enunciation.invocation],
-     * a root resting with their phenomena following its output.
+     * or, when the host impeded it, only the phenomena of the [extra] enunciation telling why.
      */
-    private suspend fun rested(unfolding: Unfolding, runtime: Runtime, extra: Enunciation?, forwarded: List<Enunciation> = emptyList()) {
+    private suspend fun rested(unfolding: Unfolding, runtime: Runtime, extra: Enunciation?) {
         // impeded by the host, the cogitation did not rest itself, so that nothing it enunciated is its output
         val enunciations = extra?.let(::listOf) ?: unfolding.cogitation.outputEnunciations
         val output = extra?.phenomena ?: unfolding.cogitation.output
@@ -520,7 +509,7 @@ class HarnessHost(
                 actant = Actant.SELF,
                 initiated = enunciations.firstOrNull()?.initiated ?: now,
                 finalized = now,
-                phenomena = output + forwarded.flatMap { it.phenomena }.filter { it !is Monologue },
+                phenomena = output,
                 rests = true
             ))
             return
@@ -532,17 +521,15 @@ class HarnessHost(
             respondsTo = invocation.id,
             phenomena = output,
             invocation = invocation.name
-        ), forwarded.map { it.copy(respondsTo = invocation.id, invocation = "${invocation.name}/${it.invocation}") })
+        ))
     }
 
     /**
      * Keeps the [response] to an invocation of the unfolding [id] among its [Unfolding.outcomes],
      * until it awaits no more invocations: then all of them are appended to its cogitation, in the order of their invocations,
-     * and it is queued for the next step, so that its cognizer decides what follows from them,
-     * unless its intent rests, none of them impeded, see [Unfolding.resting]: then it rests, forwarding them to its invoker, see [rested].
-     * The [forwarded] outcomes of the cogitations invoked by the responding one follow its [response].
+     * and it is queued for the next step, so that its cognizer decides what follows from them.
      */
-    private suspend fun respond(id: String, response: Enunciation, forwarded: List<Enunciation> = emptyList()) {
+    private suspend fun respond(id: String, response: Enunciation) {
         val runtime = runtimes.getValue(id)
         runtime.mutex.withLock {
             var unfolding = checkNotNull(store.load(id)) { "No unfolding $id" }
@@ -551,31 +538,16 @@ class HarnessHost(
                 logger.info { "[$id] Response to invocation ${response.respondsTo} already delivered" }
                 return
             }
-            unfolding = unfolding.copy(outcomes = buildList {
-                addAll(unfolding.outcomes)
-                add(response)
-                addAll(forwarded)
-            })
+            unfolding = unfolding.copy(outcomes = unfolding.outcomes + response)
             val awaited = unfolding.awaited
             logger.info { "[$id] Response to invocation ${response.respondsTo} delivered, ${awaited.size} still awaited" }
-            var forwarded: List<Enunciation>? = null
             if (awaited.isEmpty()) {
                 val order = unfolding.invoked.map { it.id }
-                // sorted stably, the outcomes a cogitation forwarded following its own
                 val outcomes = unfolding.outcomes.sortedBy { order.indexOf(it.respondsTo) }
-                if (unfolding.resting && outcomes.all { outcome -> outcome.phenomena.none { it is Impediment } }) forwarded = outcomes
                 unfolding = unfolding.copy(
                     cogitation = outcomes.fold(unfolding.cogitation, Cogitation::plus),
-                    outcomes = emptyList(),
-                    resting = false
+                    outcomes = emptyList()
                 )
-            }
-            if (forwarded != null) {
-                logger.info { "[$id] Resting, as its intent rests, with the outcomes of its ${forwarded.size} invocation(s)" }
-                val resting = unfolding
-                // in its own scope, as resting cancels the ones of the cogitations it invoked, the responding one among them
-                runtime.scope.launch { settle(resting, runtime, discarded = emptyList(), forwarded = forwarded) }
-                return
             }
             store.save(unfolding)
             if (awaited.isEmpty()) {

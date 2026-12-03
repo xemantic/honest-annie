@@ -45,6 +45,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
+import kotlin.time.Duration.Companion.milliseconds
 
 class ScriptExecutorTest {
 
@@ -129,11 +130,11 @@ class ScriptExecutorTest {
     @Test
     fun `should not rest an intent which impedes or fails`() = runTest(timeout = 5.minutes) {
         // when
-        val impeded = executor.execute("agency.enunciate(\"answer\")\nagency.rest()\nagency.impede(\"stuck\")", TestMetacognition())
-        val failed = executor.execute("agency.enunciate(\"answer\")\nagency.rest()\nerror(\"broken\")", TestMetacognition())
+        (val output, val rests) = executor.execute("agency.enunciate(\"answer\", perceivedBy = Perceiver.NONE, name = \"answer\")\nagency.impede(\"stuck\")", TestMetacognition())
+        val failed = executor.execute("agency.enunciate(\"answer\", perceivedBy = Perceiver.NONE, name = \"answer\")\nerror(\"broken\")", TestMetacognition())
 
         // then
-        assert(!impeded.rests && impeded.output == listOf(text("answer"), Phenomenon.Impediment("stuck")))
+        assert(!rests && output == listOf(text("answer").copy(perceivedBy = Perceiver.NONE, name = "answer"), Phenomenon.Impediment("stuck")))
         assert(!failed.rests && failed.result.single() is Impediment)
     }
 
@@ -142,8 +143,8 @@ class ScriptExecutorTest {
         // when
         val executed = executor.execute(
             """
-            agency.enunciate("[1, 2]", "application/json", perceived = false, name = "numbers")
-            agency.enunciate(byteArrayOf(4, 2), "image/png", perceived = false, name = "pixel")
+            agency.enunciate("[1, 2]", "application/json", perceivedBy = Perceiver.NONE, name = "numbers")
+            agency.enunciate(byteArrayOf(4, 2), "image/png", perceivedBy = Perceiver.NONE, name = "pixel")
             agency.enunciate("2 numbers", name = "summary")
             """.trimIndent(),
             TestMetacognition()
@@ -151,8 +152,8 @@ class ScriptExecutorTest {
 
         // then
         assert(executed.output == listOf(
-            text("[1, 2]", "application/json").copy(perceived = false, name = "numbers"),
-            data(byteArrayOf(4, 2), "image/png").copy(perceived = false, name = "pixel"),
+            text("[1, 2]", "application/json").copy(perceivedBy = Perceiver.NONE, name = "numbers"),
+            data(byteArrayOf(4, 2), "image/png").copy(perceivedBy = Perceiver.NONE, name = "pixel"),
             text("2 numbers").copy(name = "summary")
         ))
     }
@@ -160,11 +161,58 @@ class ScriptExecutorTest {
     @Test
     fun `should impede enunciating a text not perceived without a name`() = runTest(timeout = 5.minutes) {
         // when
-        val executed = executor.execute("agency.enunciate(\"[1, 2]\", perceived = false)", TestMetacognition())
+        (val result, val output) = executor.execute("agency.enunciate(\"[1, 2]\", perceivedBy = Perceiver.NONE)", TestMetacognition())
+
+        // then
+        val impediment = result.single() as Phenomenon.Impediment
+        assert("needs a name" in impediment.reason && output.isEmpty())
+    }
+
+    @Test
+    fun `should rest an intent enunciating to the invoker, its value enunciated to the invoker too`() = runTest(timeout = 5.minutes) {
+        // when
+        val executed = executor.execute(
+            "agency.enunciate(\"1: NUM\", perceivedBy = Perceiver.NONE, name = \"judgments\")\nagency.enunciate(\"1 judged\", perceivedBy = Perceiver.INVOKER)\n6 * 7",
+            TestMetacognition()
+        )
+
+        // then
+        assert(executed.rests && executed.output == listOf(
+            text("1: NUM").copy(perceivedBy = Perceiver.NONE, name = "judgments"),
+            text("1 judged").copy(perceivedBy = Perceiver.INVOKER),
+            text("42").copy(perceivedBy = Perceiver.INVOKER, name = "result")
+        ))
+    }
+
+    @Test
+    fun `should impede enunciating to the invoker in an intent which goes on, whatever the order`() = runTest(timeout = 5.minutes) {
+        // given
+        val answer = "agency.enunciate(\"answer\", perceivedBy = Perceiver.INVOKER)"
+
+        // when
+        val refused = listOf(
+            "agency.enunciate(\"interim\")\n$answer",
+            "$answer\nagency.enunciate(\"interim\")",
+            "agency.invoke(\"sub\", \"sub\")\n$answer",
+            "$answer\nagency.invoke(\"sub\", \"sub\")",
+            "agency.use(\"python\")\n$answer",
+            "$answer\nagency.use(\"python\")"
+        ).map { executor.execute(it, TestMetacognition(), skills = listOf("python")) }
+
+        // then
+        assert(refused.all { executed ->
+            !executed.rests && "What is enunciated to the invoker rests your cogitation" in (executed.result.single() as Phenomenon.Impediment).reason
+        })
+    }
+
+    @Test
+    fun `should impede enunciating by the name result kept for the value of the intent`() = runTest(timeout = 5.minutes) {
+        // when
+        val executed = executor.execute("agency.enunciate(\"a\", perceivedBy = Perceiver.NONE, name = \"result\")", TestMetacognition())
 
         // then
         val impediment = executed.result.single() as Phenomenon.Impediment
-        assert("needs a name" in impediment.reason && executed.output.isEmpty())
+        assert("The name result is kept for the value of the intent" in impediment.reason && executed.output.isEmpty() && !executed.rests)
     }
 
     @Test
@@ -178,34 +226,56 @@ class ScriptExecutorTest {
     }
 
     @Test
-    fun `should tell whether the intent rests`() = runTest(timeout = 5.minutes) {
+    fun `should rest an intent only when everything it enunciated is not perceived`() = runTest(timeout = 5.minutes) {
         // when
-        val resting = executor.execute("agency.enunciate(\"answer\")\nagency.rest()", TestMetacognition())
+        val resting = executor.execute("agency.enunciate(\"answer\", perceivedBy = Perceiver.NONE, name = \"answer\")", TestMetacognition())
         val going = executor.execute("agency.enunciate(\"interim\")", TestMetacognition())
+        val mixed = executor.execute("agency.enunciate(\"answer\", perceivedBy = Perceiver.NONE, name = \"answer\")\nagency.enunciate(\"interim\")", TestMetacognition())
+        val value = executor.execute("6 * 7", TestMetacognition())
+        val invoking = executor.execute("agency.enunciate(\"plan\", perceivedBy = Perceiver.NONE, name = \"plan\")\nagency.invoke(\"sub\", \"sub\")\n6 * 7", TestMetacognition())
 
         // then
-        assert(resting.rests && resting.output == listOf(text("answer")))
+        assert(!invoking.rests && invoking.output == listOf(text("plan").copy(perceivedBy = Perceiver.NONE, name = "plan"), text("42")))
+        assert(resting.rests && resting.output == listOf(text("answer").copy(perceivedBy = Perceiver.NONE, name = "answer")))
         assert(!going.rests && going.output == listOf(text("interim")))
+        assert(!mixed.rests && mixed.output == listOf(text("answer").copy(perceivedBy = Perceiver.NONE, name = "answer"), text("interim")))
+        assert(!value.rests && value.output == listOf(text("42")))
     }
 
     @Test
-    fun `should enunciate the value of an intent after what it enunciated whether it rests or not`() = runTest(timeout = 5.minutes) {
+    fun `should enunciate the value of a resting intent not perceived and named result and the one of another intent perceived`() = runTest(timeout = 5.minutes) {
         // when
-        val resting = executor.execute("agency.rest()\nagency.enunciate(\"found\")\n6 * 7", TestMetacognition())
+        val resting = executor.execute("agency.enunciate(\"found\", perceivedBy = Perceiver.NONE, name = \"found\")\n6 * 7", TestMetacognition())
         val going = executor.execute("agency.enunciate(\"found\")\n6 * 7", TestMetacognition())
 
         // then
-        assert(resting.rests && resting.result.isEmpty() && resting.output == listOf(text("found"), text("42")))
+        assert(resting.rests && resting.result.isEmpty())
+        assert(resting.output == listOf(text("found").copy(perceivedBy = Perceiver.NONE, name = "found"), text("42").copy(perceivedBy = Perceiver.INVOKER, name = "result")))
         assert(!going.rests && going.result.isEmpty() && going.output == listOf(text("found"), text("42")))
     }
 
     @Test
-    fun `should not perceive a function as the value of an intent`() = runTest(timeout = 5.minutes) {
+    fun `should not perceive a function as the value of an intent but that nothing is enunciated`() = runTest(timeout = 5.minutes) {
         // when
         val executed = executor.execute("val double = { x: Int -> x * 2 }\ndouble", TestMetacognition())
 
         // then
-        assert(executed.result.isEmpty() && executed.output.isEmpty())
+        assert(executed.result.isEmpty() && !executed.rests && executed.output == listOf(text("No enunciations")))
+    }
+
+    @Test
+    fun `should enunciate that nothing is enunciated only for an intent which neither enunciates nor impedes nor invokes nor uses a skill`() = runTest(timeout = 5.minutes) {
+        // when
+        val silent = executor.execute("println(\"unheard\")", TestMetacognition())
+        val impeding = executor.execute("agency.impede(\"stuck\")", TestMetacognition())
+        val invoking = executor.execute("agency.invoke(\"sub\", \"sub\")", TestMetacognition())
+        val using = executor.execute("agency.use(\"python\")", TestMetacognition(), skills = listOf("python"))
+        val failing = executor.execute("error(\"broken\")", TestMetacognition())
+
+        // then
+        assert(silent.output == listOf(text("No enunciations")))
+        assert(impeding.output == listOf(Phenomenon.Impediment("stuck")))
+        assert(invoking.output.isEmpty() && using.output.isEmpty() && failing.output.isEmpty())
     }
 
     @Test
@@ -239,8 +309,8 @@ class ScriptExecutorTest {
                 Enunciation(actant = Actant.SELF, respondsTo = "c1", invocation = "judge", phenomena = listOf(contents.text("1: LOC").copy(name = "judgments"))),
                 Enunciation(actant = Actant.SELF, respondsTo = "c2", invocation = "judge", phenomena = listOf(
                     contents.text("1 judged").copy(name = "summary"),
-                    contents.text("1: NUM\n2: LOC").copy(perceived = false, name = "judgments"),
-                    contents.data(byteArrayOf(4, 2), "image/png").copy(perceived = false, name = "pixel")
+                    contents.text("1: NUM\n2: LOC").copy(perceivedBy = Perceiver.NONE, name = "judgments"),
+                    contents.data(byteArrayOf(4, 2), "image/png").copy(perceivedBy = Perceiver.NONE, name = "pixel")
                 )),
                 // forwarded by the cogitation of judge, whose intent invoking it rested
                 Enunciation(actant = Actant.SELF, respondsTo = "c2", invocation = "judge/leaf", phenomena = listOf(contents.text("deep").copy(name = "answer")))
@@ -273,10 +343,10 @@ class ScriptExecutorTest {
             constitution = Constitution("", "test-model"),
             enunciations = listOf(
                 Enunciation(actant = Actant.SELF, phenomena = listOf(contents.text("task"))),
-                Enunciation(actant = Actant.SELF, phenomena = listOf(contents.text("[1]", "application/json").copy(perceived = false, name = "records"))),
+                Enunciation(actant = Actant.SELF, phenomena = listOf(contents.text("[1]", "application/json").copy(perceivedBy = Perceiver.NONE, name = "records"))),
                 Enunciation(actant = Actant.SELF, phenomena = listOf(
-                    contents.text("[1, 2]", "application/json").copy(perceived = false, name = "records"),
-                    contents.data(byteArrayOf(4, 2), "image/png").copy(perceived = false, name = "pixel")
+                    contents.text("[1, 2]", "application/json").copy(perceivedBy = Perceiver.NONE, name = "records"),
+                    contents.data(byteArrayOf(4, 2), "image/png").copy(perceivedBy = Perceiver.NONE, name = "pixel")
                 )),
                 // of an invoked cogitation, read by its path only
                 Enunciation(actant = Actant.SELF, respondsTo = "c1", invocation = "judge", phenomena = listOf(contents.text("other").copy(name = "records")))
@@ -906,7 +976,7 @@ class ScriptExecutorTest {
                 val slow = async {
                     executor.execute("Path(\"$started\").writeText(\"\")\nagency.bash(\"sleep 600\", timeout = 20.minutes)", TestMetacognition())
                 }
-                while (!started.exists()) delay(10)
+                while (!started.exists()) delay(10.milliseconds)
                 slow.cancel()
             }
             // the intents of a session execute one after another, so this one waits until the slow one ends

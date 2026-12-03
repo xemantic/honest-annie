@@ -18,7 +18,6 @@
 
 package com.xemantic.annie.harness.host
 
-import com.xemantic.annie.harness.content
 import com.xemantic.annie.harness.data
 import com.xemantic.annie.harness.monologue
 import com.xemantic.annie.harness.plus
@@ -30,6 +29,7 @@ import com.xemantic.annie.Constitution
 import com.xemantic.annie.Edit
 import com.xemantic.annie.Enunciation
 import com.xemantic.annie.Inference
+import com.xemantic.annie.Perceiver
 import com.xemantic.annie.Phenomenon
 import com.xemantic.annie.skill
 import com.xemantic.kotlin.test.assert
@@ -482,8 +482,8 @@ class CogitationRecorderTest {
             enunciations = listOf(
                 Enunciation(actant = Actant.SELF, phenomena = listOf(
                     text("judged"),
-                    text("1: NUM", "text/plain").copy(perceived = false),
-                    data(byteArrayOf(4, 2), "application/octet-stream").copy(perceived = false)
+                    text("1: NUM", "text/plain").copy(perceivedBy = Perceiver.NONE),
+                    data(byteArrayOf(4, 2), "application/octet-stream").copy(perceivedBy = Perceiver.NONE)
                 ))
             )
         )

@@ -53,7 +53,7 @@ object IntentTool {
             "of Kotlin coded against the API of the constitution, of bash, or of Python. " +
             "Its result is where the edits were applied, and what the script evaluated to, or printed, or the error failing it, " +
             "followed by the outcomes of the cogitations it invoked, once all of them rest, " +
-            "unless it rests your cogitation, by `agency.rest()`, what it enunciated being your output."
+            "unless it rests your cogitation, by enunciating nothing perceived by yourself, what it enunciated being your answer."
 
     const val EDITS: String = "edits"
 
@@ -114,7 +114,7 @@ object IntentTool {
         val path: String,
         @Description(
             "The text to replace, exactly as in the file, whitespace included, occurring once unless `all`: " +
-                "omitted, the `new` text is written as the whole file, created when absent."
+                "omitted, the `new` text is written as the whole file, created when absent, with its directories."
         )
         val old: String? = null,
         @Description("The text replacing the `old` one, or the whole file without it.")

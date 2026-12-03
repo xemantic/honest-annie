@@ -26,6 +26,12 @@ never reflow or hard-wrap a paragraph to fit some character count.
 Modern editors soft-wrap Markdown visually,
 see [DEVELOPMENT.md](DEVELOPMENT.md#markdown-soft-wrapping-in-the-ide) for how to enable it.
 
+The constitutions (`honest-annie-api/src/constitutions`) are the exception:
+write each paragraph and each list item of them as a single line, with no semantic line breaks.
+They are read by cognizers, not rendered,
+and every line break inside a paragraph costs one token on the Claude models, while the space replacing it costs none
+(blank lines between paragraphs are free).
+
 ### Kotlin
 
 - Place `@OptIn(...)` at the narrowest scope — on the statement or expression using the experimental API, not on the enclosing function.
@@ -68,7 +74,7 @@ see [DEVELOPMENT.md](DEVELOPMENT.md#markdown-soft-wrapping-in-the-ide) for how t
   Make every scripted cognizer of a test answer with text once its script goes unexpected.
   A script using what a skill provides, e.g. `metacognition`, in a cogitation which did not use the skill, is refused, so a test cognizer always answering with it repeats it forever:
   its cogitation uses the skill first, by `agency.use`, or the test gives it as used, by `Cogitation.usedSkills`.
-  So does an intent which only enunciates, as a cogitation rests only once an intent calls `agency.rest()`:
+  So does an intent enunciating anything it perceives, as an intent rests its cogitation only when nothing it enunciated is perceived by `Perceiver.SELF`:
   a test looping this way is reported by Gradle as *skipped*, not failed, so check the report for skipped tests too.
 - `createPythonVenv` only checks that `.venv/bin/python` exists, so a `.venv` with no pip (see the Debian/Ubuntu note in [README.md](README.md#running)) is never recreated, and `installPythonPackages` fails with `No module named pip`.
 

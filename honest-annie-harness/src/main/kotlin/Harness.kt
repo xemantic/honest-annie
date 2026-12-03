@@ -49,9 +49,15 @@ import com.xemantic.annie.text
 // A cogitation rests once its last enunciation rests it, see `Enunciation.rests`: the actant tells nothing of it,
 // as self also enunciates the prompt of an invoked cogitation, and the outcomes of the ones it invoked.
 // What an intent enunciates through `agency` is enunciated by self after the intent, perceived by the cognizer, as the cogitation is unfolded further,
-// unless the intent rests, see `Agency.rest`: then it is the output of the cogitation, perceived by its invoker instead, and never what an earlier intent enunciated.
-// A text or data enunciated not perceived, see `Phenomenon.Text.perceived`, is perceived only as its markup, its content read by the path of its name, see `Agency.readText`.
-// The value of the script, unless `Unit`, `null` or a function, is enunciated the same way, as the last of what the intent enunciates, see `Agency`.
+// unless the intent rests: then it is the output of the cogitation, addressed to its invoker instead, and never what an earlier intent enunciated.
+// A text or data enunciated to another `Perceiver` than self, see `Phenomenon.Text.perceivedBy`, is perceived only as its markup, its content read by the path of its name, see `Agency.readText`.
+// An intent rests implicitly, with no call asking for it: when nothing it enunciated is perceived by self,
+// as its cognizer would perceive nothing of it to act on, unless it invokes: then the cognizer perceives the outcomes, and infers again.
+// The invoker perceives whole what the resting intent enunciated to it, by `Perceiver.INVOKER`, and only the markup of what is perceived by none,
+// which its scripts read by the path of the invocation and the name. An intent enunciating to the invoker, yet going on, is refused, see the executor.
+// The value of the script, unless `Unit`, `null` or a function, is enunciated the same way, as the last of what the intent enunciates:
+// perceived by self, unless the intent rests, then by the invoker, named `result`.
+// A Kotlin intent evaluating to no value, which enunciated, invoked and used nothing, enunciates the text `No enunciations`, so that the cognizer perceives it.
 // The result of the intent is enunciated by the computer, responding to the intent:
 // where its edits were applied, what Python printed, or the impediment describing its failure, if it failed.
 // An intent which impedes, see `Agency.impede`, never rests, the cognizer perceiving the reason among what it enunciated.
@@ -61,12 +67,9 @@ import com.xemantic.annie.text
 // enunciated in it after the response to the intent, once all of them rest, in the order they were invoked,
 // each headed by the name of its invocation, the cognizer inferring again, so that it decides what follows from them.
 // The cogitation rests, until another interaction progresses it, when the intent is not responded:
-// when it rests, see `Agency.rest`, having enunciated output, its value included, invoking nothing, using no skill, and neither failing nor impeding,
-// while an intent resting with nothing enunciated is responded with a text telling so.
-// An intent resting which invokes rests its cogitation once all of them rest, none of them impeded, without inferring again,
-// their outcomes following its output, each named by the path of its invocation, see the host.
-// An intent with an empty result, enunciating and invoking nothing, is responded with a text telling that nothing of it is perceived,
-// e.g. what it printed, instead of resting the cogitation with no output.
+// when it rests, invoking nothing, using no skill, and neither failing nor impeding.
+// Any other intent with an empty result, enunciating and invoking nothing, e.g. of a blank script, or of Python printing nothing,
+// is responded with a text telling that nothing of it is perceived.
 // Each response ends with what the cogitation spent so far, its inferences and their tokens,
 // and, once a fifth or less is left of what its host limits, what its whole tree may still spend, see `Allowance`,
 // so that the cognizer weighs further steps against what it already knows, and secures its result in time.
@@ -103,10 +106,6 @@ internal suspend fun unfold(
     val nothingPerceived = contents.text(
         "The intent evaluated to nothing, and enunciated nothing, so that nothing of it is perceived, " +
                 "e.g. what it printed: evaluate to what you need to know, or enunciate your answer.",
-        "text/plain"
-    )
-    val nothingEnunciated = contents.text(
-        "The intent rests, but nothing is enunciated, so that the cogitation does not rest: enunciate your answer, then call `agency.rest()`.",
         "text/plain"
     )
     fun spent(cogitation: Cogitation): Phenomenon.Text {
@@ -200,16 +199,13 @@ internal suspend fun unfold(
         }
         val result = executedResult + documents
         val failed = result.any { it is Impediment }
-        // resting once the cogitations it invoked rest is up to the host, see Agency.rest
-        val resting = restAsked && requested.isEmpty() && !failed
-        val rests = resting && output.isNotEmpty() && invoked.isEmpty()
-        val restingUnheard = restAsked && output.isEmpty() && invoked.isEmpty() && !failed
+        val rests = restAsked && requested.isEmpty() && invoked.isEmpty() && !failed
         val enunciated = if (output.isEmpty()) inferred else inferred + Enunciation(
             actant = Actant.SELF,
             initiated = initiated,
             finalized = executed,
             phenomena = output,
-            rests = resting
+            rests = rests
         )
         val unfolded = if (rests) {
             enunciated
@@ -219,9 +215,9 @@ internal suspend fun unfold(
                 initiated = initiated,
                 finalized = executed,
                 respondsTo = intent.id,
-                phenomena = (if (restingUnheard) result + nothingEnunciated else result.ifEmpty {
+                phenomena = result.ifEmpty {
                     if (invoked.isEmpty() && output.isEmpty()) listOf(nothingPerceived) else emptyList()
-                }) + spent(inferred)
+                } + spent(inferred)
             )
         }
         unfolded.copy(usedSkills = unfolded.usedSkills + used)

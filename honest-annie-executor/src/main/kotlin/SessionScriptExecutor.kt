@@ -23,6 +23,7 @@ import com.xemantic.annie.Cogitation
 import com.xemantic.annie.Constitution
 import com.xemantic.annie.InMemoryContents
 import com.xemantic.annie.Metacognition
+import com.xemantic.annie.Perceiver
 import com.xemantic.annie.ExecutedIntent
 import com.xemantic.annie.Execution
 import com.xemantic.annie.Invocation
@@ -155,10 +156,18 @@ class SessionScriptExecutor(
             collecting.seal()
         }
         val printed = if (interpreter.isInitialized()) interpreter.value.printed() else null
-        // an intent impeding, or failing, is perceived by its cogitation, rather than resting it, see Agency.rest
-        val rests = collecting.rests && result is ScriptResult.Value && collecting.output.none { it is Impediment }
-        // the value of the script is enunciated, as the last of its output, see Agency
+        // an intent enunciating nothing its cogitation perceives, see Agency.enunciate, addresses it to its invoker, resting its cogitation,
+        // while one impeding, or failing, is perceived by its cogitation, and so are the outcomes of the cogitations it invokes
+        val rests = result is ScriptResult.Value && collecting.invoked.isEmpty()
+                && collecting.output.isNotEmpty() && collecting.output.none { it.perceivedBy == Perceiver.SELF }
+        // the value of the script is enunciated, as the last of its output, to the invoker, named `result`, when the intent rests
         val enunciated = mutableListOf<Phenomenon>()
+        fun Phenomenon.resulting(): Phenomenon = when {
+            !rests -> this
+            this is Text -> copy(perceivedBy = Perceiver.INVOKER, name = RESULT_NAME)
+            this is Data -> copy(perceivedBy = Perceiver.INVOKER, name = RESULT_NAME)
+            else -> this
+        }
         val phenomena = buildList {
             printed?.let { add(contents.text("Printed by Python:\n${it.digest("")}", "text/plain")) }
             addAll(
@@ -176,7 +185,7 @@ class SessionScriptExecutor(
                             is Iterable<*> if value.any() && value.all { it == Unit } -> null
                             // as by `agency.enunciate(value.toString())`, but for a runaway one
                             else -> contents.text(value.toString().digest(VALUE_OMISSION))
-                        }?.let { value -> null.also { enunciated += value } },
+                        }?.let { value -> null.also { enunciated += value.resulting() } },
                         result.resolvedVersions.takeIf { it.isNotEmpty() }?.let { versions ->
                             contents.text(
                                 versions.entries.joinToString(prefix = "Resolved dependency versions: ") { (dependency, version) ->
@@ -188,6 +197,10 @@ class SessionScriptExecutor(
                     )
                 })
         }
+        // an intent of which nothing would be perceived, e.g. only what it printed, is told so
+        val unheard = result is ScriptResult.Value && phenomena.isEmpty() && enunciated.isEmpty()
+                && collecting.output.isEmpty() && collecting.invoked.isEmpty() && collecting.using.isEmpty()
+        if (unheard) enunciated += contents.text(NO_ENUNCIATIONS)
         return ExecutedIntent(
             result = phenomena,
             output = collecting.output.toList() + enunciated,
@@ -447,6 +460,12 @@ internal const val UNSUPPORTED_ESCAPE_HINT: String =
         "write the command in a multi-dollar raw string, like `agency.bash(${'$'}${'$'}\"\"\"grep -n 'a\\|b' f\"\"\")`, " +
         "where a backslash is itself, and only `${'$'}${'$'}` interpolates."
 
+/** The name of the value of an intent which rests its cogitation, read by its invoker, see [Agency.readText]. */
+internal const val RESULT_NAME: String = "result"
+
+/** Enunciated for a Kotlin intent evaluating to nothing, which enunciated, impeded, invoked and used nothing, so that its cognizer perceives it. */
+internal const val NO_ENUNCIATIONS: String = "No enunciations"
+
 /**
  * The agency of an intent, keeping what the intent invokes as its [invoked] cogitations,
  * and what it enunciates as its [output], within the cogitation of the intent, and acting on the computer of the [executor] itself:
@@ -499,6 +518,7 @@ private class ExecutorAgency(
     // their documents responded by the harness
     override suspend fun use(vararg skills: String) {
         checkNotSealed()
+        checkNotAnswered("use a skill")
         checkCanUse(skills.toList())
         using += skills
     }
@@ -514,6 +534,7 @@ private class ExecutorAgency(
         use: List<String>
     ) {
         checkNotSealed()
+        checkNotAnswered("invoke")
         require(name.isNotBlank()) { "An invocation needs a name, telling its outcome" }
         require(invoked.none { it.name == name }) { "The invocation $name is already made by this intent: give each invocation a name of its own" }
         // the host refuses them too, as it knows the skills of the cogitation
@@ -522,39 +543,46 @@ private class ExecutorAgency(
     }
 
     // refused once sealed, as the output of the intent is already returned to the harness
-    override suspend fun enunciate(text: String, contentType: String, perceived: Boolean, name: String?) {
+    override suspend fun enunciate(text: String, contentType: String, perceivedBy: Perceiver, name: String?) {
         checkNotSealed()
-        checkNamed(perceived, name)
-        output += contents.text(text, contentType).copy(perceived = perceived, name = name)
+        checkEnunciated(perceivedBy, name)
+        output += contents.text(text, contentType).copy(perceivedBy = perceivedBy, name = name)
     }
 
-    override suspend fun enunciate(bytes: ByteArray, contentType: String, perceived: Boolean, name: String?) {
+    override suspend fun enunciate(bytes: ByteArray, contentType: String, perceivedBy: Perceiver, name: String?) {
         checkNotSealed()
-        checkNamed(perceived, name)
-        output += contents.data(bytes, contentType).copy(perceived = perceived, name = name)
+        checkEnunciated(perceivedBy, name)
+        output += contents.data(bytes, contentType).copy(perceivedBy = perceivedBy, name = name)
     }
 
-    /** A text or data not perceived is read only by its name, which tells it among the output. */
-    private fun checkNamed(perceived: Boolean, name: String?) {
-        require(perceived || name != null) { "What is enunciated not perceived needs a name, by which its invoker reads it" }
+    /** What is enunciated to the invoker is lost unless the intent rests, which one going on never does: refused, rather than dropped. */
+    private fun checkNotAnswered(going: String) {
+        check(output.none { it.perceivedBy == Perceiver.INVOKER }) {
+            "What is enunciated to the invoker rests your cogitation: the intent cannot also $going"
+        }
+    }
+
+    /**
+     * A text or data perceived by none is read only by its name, which tells it among the output,
+     * and one perceived by the invoker is enunciated only by an intent which rests, see [checkNotAnswered].
+     */
+    private fun checkEnunciated(perceivedBy: Perceiver, name: String?) {
+        require(perceivedBy != Perceiver.NONE || name != null) { "What is enunciated perceived by none needs a name, by which scripts read it" }
+        when (perceivedBy) {
+            Perceiver.SELF -> checkNotAnswered("enunciate to yourself")
+            Perceiver.INVOKER -> check(output.none { it.perceivedBy == Perceiver.SELF } && invoked.isEmpty() && using.isEmpty()) {
+                "What is enunciated to the invoker rests your cogitation: the intent cannot also enunciate to yourself, invoke, or use a skill"
+            }
+            Perceiver.NONE -> {}
+        }
+        require(name != RESULT_NAME) { "The name $RESULT_NAME is kept for the value of the intent: give it another name" }
         require(name == null || output.none { it.name == name }) { "The name $name is already enunciated by this intent: give each a name of its own" }
     }
 
-    // perceived by the cogitation, which never rests by an intent impeding, see Agency.rest
+    // perceived by the cogitation, which never rests by an intent impeding
     override suspend fun impede(reason: String) {
         checkNotSealed()
         output += Phenomenon.Impediment(reason)
-    }
-
-    /** Whether the intent asks to rest its cogitation, see [rest]. */
-    @Volatile
-    var rests: Boolean = false
-        private set
-
-    // the harness rests the cogitation, once the cogitations the intent invoked rest, see Agency.rest
-    override suspend fun rest() {
-        checkNotSealed()
-        rests = true
     }
 
     override suspend fun resolveDeclaration(name: String, page: Int, pageSize: Int): String? =
@@ -614,6 +642,13 @@ private class ExecutorAgency(
         }
     }
 
+}
+
+/** Who perceives this phenomenon whole, see [Agency.enunciate]: its cogitation, unless it is a text or data enunciated otherwise. */
+private val Phenomenon.perceivedBy: Perceiver get() = when (this) {
+    is Text -> perceivedBy
+    is Data -> perceivedBy
+    else -> Perceiver.SELF
 }
 
 /** The name of this text or data, see [Agency.enunciate], `null` for any other phenomenon. */
@@ -685,15 +720,13 @@ internal class SwitchedAgency(
         use: List<String>
     ) = current.invoke(name, prompt, constitution, computer, repl, independent, skills, use)
 
-    override suspend fun enunciate(text: String, contentType: String, perceived: Boolean, name: String?) =
-        current.enunciate(text, contentType, perceived, name)
+    override suspend fun enunciate(text: String, contentType: String, perceivedBy: Perceiver, name: String?) =
+        current.enunciate(text, contentType, perceivedBy, name)
 
-    override suspend fun enunciate(bytes: ByteArray, contentType: String, perceived: Boolean, name: String?) =
-        current.enunciate(bytes, contentType, perceived, name)
+    override suspend fun enunciate(bytes: ByteArray, contentType: String, perceivedBy: Perceiver, name: String?) =
+        current.enunciate(bytes, contentType, perceivedBy, name)
 
     override suspend fun impede(reason: String) = current.impede(reason)
-
-    override suspend fun rest() = current.rest()
 
     override suspend fun resolveDeclaration(name: String, page: Int, pageSize: Int) =
         current.resolveDeclaration(name, page, pageSize)

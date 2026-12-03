@@ -42,10 +42,12 @@ data class Constitution(
 }
 
 /**
- * A code-based intent is using an agency instance to act.
- * Note: the last expression of the script, if not a function or Unit, will be converted to: `agency.enunciate(result.toString())`.
- * Note: an inference expressing only text, and no intent, rests the cogitation like [Agency.rest], the text being perceived by the parent.
+ * Who perceives an enunciated text or data whole, the others perceiving only its reference.
+ * [INVOKER]: the cogitation which invoked yours, once you rest. [NONE]: read only by scripts, yours or of your invoker, by its name.
  */
+enum class Perceiver { SELF, INVOKER, NONE }
+
+/** A code-based intent is using an agency instance to act. */
 interface Agency {
     /** current */
     val constitution: Constitution
@@ -80,25 +82,16 @@ interface Agency {
         use: List<String> = emptyList()
     )
     /**
-     * Enunciates text, so that you perceive it either fully, or as a reference to read it with [readText] (requires [name]).
-     * Note: calling [rest] will forward perception to the parent.
-     * @param perceived false to perceive only the reference
-     * @param name telling it among the output
+     * Enunciates text, perceived whole by [perceivedBy], and otherwise as a reference to read it with [readText].
+     * An intent enunciating nothing to [Perceiver.SELF] rests your cogitation, what it enunciated being your answer.
+     * @param name telling it among the output, required for [Perceiver.NONE], `result` being kept for the value of the intent
+     * @throws IllegalStateException enunciating to [Perceiver.INVOKER] in an intent which enunciates to [Perceiver.SELF], invokes, or uses a skill
      */
-    suspend fun enunciate(text: String, contentType: String = "text/markdown", perceived: Boolean = true, name: String? = null)
-    /**
-     * Enunciates data, so that you perceive it either fully, or as a reference to read it with [readBytes] (requires [name]).
-     * Note: calling [rest] will forward perception to the parent.
-     * @param perceived false to perceive only the reference
-     * @param name telling it among the output
-     */
-    suspend fun enunciate(bytes: ByteArray, contentType: String, perceived: Boolean = true, name: String? = null)
+    suspend fun enunciate(text: String, contentType: String = "text/markdown", perceivedBy: Perceiver = Perceiver.SELF, name: String? = null)
+    /** Enunciates data, read with [readBytes], like the text of the other [enunciate] */
+    suspend fun enunciate(bytes: ByteArray, contentType: String, perceivedBy: Perceiver = Perceiver.SELF, name: String? = null)
     /** You will perceive the [reason] to act on it */
     suspend fun impede(reason: String)
-    /**
-     * Do not perceive enunciated phenomena anymore, unless the intent failed with exception or [impede] was called. Any phenomena enunciated by this intent will be perceived by the parent cogitation, or presented to the caller if this cogitation is a root.
-     */
-    suspend fun rest()
     /** Renders the Kotlin declaration of the fully qualified [name], as available to scripts */
     suspend fun resolveDeclaration(name: String, page: Int = 1, pageSize: Int = 10): String?
     suspend fun searchDeclarations(query: String, page: Int = 1, pageSize: Int = 10): String?

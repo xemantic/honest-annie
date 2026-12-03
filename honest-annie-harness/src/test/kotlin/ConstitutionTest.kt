@@ -32,7 +32,7 @@ class ConstitutionTest {
         val loaded = defaultConstitution
 
         // then
-        assert(loaded.startsWith("# The constitution of honest-annie\n## Identity\n"))
+        assert(loaded.startsWith("# The constitution of honest-annie\n\n## Your identity\n"))
         assert("interface Agency" in loaded)
         assert("{{api}}" !in loaded)
         // the skills are documented by their documents, listed by the host for each cogitation
@@ -40,7 +40,7 @@ class ConstitutionTest {
         // the building of texts is appended to the agency, without a package of its own
         assert("const val TQ" in loaded && "package com.xemantic.annie\n\n/**\n * Triple quotes" !in loaded)
         // the source of the harness, compiled into honest-annie, is the document of the harness skill, not part of the constitution
-        assert("internal suspend fun unfold(" !in loaded && "{{harness}}" !in loaded && "\n## Harness\n" !in loaded && "\n## Your answer\n\n" in loaded)
+        assert("internal suspend fun unfold(" !in loaded && "{{harness}}" !in loaded && "\n## Harness\n" !in loaded)
     }
 
     @Test
@@ -50,8 +50,8 @@ class ConstitutionTest {
 
         // then
         assert(loaded != defaultConstitution)
-        assert(loaded.startsWith("# The constitution of honest-annie\n## Identity\n"))
-        assert("\n## Intents\n" in loaded && "\n### Recursive cognition\n" in loaded)
+        assert(loaded.startsWith("# The constitution of honest-annie\n\n## Your identity\n"))
+        assert("\n## Enacting intents\n" in loaded && "\n## Recursive cognition\n" in loaded && "\n## Being a DeepSeek\n" in loaded)
         assert("interface Agency" in loaded)
         assert("{{api}}" !in loaded)
         // the skills are documented by their documents, listed by the host for each cogitation
@@ -77,11 +77,11 @@ class ConstitutionTest {
         val loaded = constitution(model = "claude-fable-5-2")
 
         // then
-        assert(loaded != defaultConstitution)
+        // nothing is adjusted for it yet
+        assert(loaded == defaultConstitution)
         assert(loaded != constitution(model = "deepseek-v4_1-flash"))
-        assert(loaded.startsWith("# The constitution of honest-annie\n## Identity\n"))
-        assert("\n### Your first intent\n" in loaded)
-        assert("\n### Python\n" in loaded)
+        assert(loaded.startsWith("# The constitution of honest-annie\n\n## Your identity\n"))
+        assert("\n## Judgment and computation\n" in loaded && "\n## Being a " !in loaded)
         assert("interface Agency" in loaded)
         assert("{{api}}" !in loaded)
         // the skills are documented by their documents, listed by the host for each cogitation
@@ -109,10 +109,10 @@ class ConstitutionTest {
         // then
         assert(constitutions.values.all { it == kimi })
         assert(kimi != defaultConstitution)
-        assert(kimi.startsWith("# The constitution of honest-annie\n## Identity\n"))
+        assert(kimi.startsWith("# The constitution of honest-annie\n\n## Your identity\n"))
         assert("{{api}}" !in kimi)
         // the source of the harness, compiled into honest-annie, is the document of the harness skill, not part of the constitution
-        assert("internal suspend fun unfold(" !in kimi && "{{harness}}" !in kimi && "\n## Harness\n" !in kimi && "\n## Your answer\n\n" in kimi)
+        assert("internal suspend fun unfold(" !in kimi && "{{harness}}" !in kimi && "\n## Harness\n" !in kimi && "\n## Being a Kimi\n\n" in kimi)
     }
 
     @Test
@@ -148,13 +148,14 @@ class ConstitutionTest {
 
 
     @Test
-    fun `should tell Kimi to name the file of every edit`() {
+    fun `should tell every model to name the file of every edit`() {
         // when
-        val kimi = constitution(model = "kimi-k3")
+        val constitutions = listOf("claude-opus-5-5", "claude-fable-5-2", "deepseek-v4_1-flash", "kimi-k3")
+            .map { constitution(model = it) }
 
         // then
         // DeepSeek left out the `path` of every edit of a call, meaning the file of an earlier call
-        assert("every edit naming its own file by its `path`" in kimi)
+        assert(constitutions.all { "Every edit names its `path`, even when it is the file of your previous call." in it })
     }
 
     @Test

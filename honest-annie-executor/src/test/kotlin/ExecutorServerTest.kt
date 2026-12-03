@@ -247,7 +247,7 @@ class ExecutorServerTest {
         val other = receive()
 
         // then
-        assert(declared == ExecutorResponse.Executed("request-1", result = emptyList()))
+        assert(declared == executed("request-1", "No enunciations"))
         assert(same == executed("request-2", "42"))
         assert(other is ExecutorResponse.Executed && other.result.single() is Impediment)
     }

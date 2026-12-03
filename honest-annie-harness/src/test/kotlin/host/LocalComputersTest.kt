@@ -19,13 +19,14 @@
 package com.xemantic.annie.harness.host
 
 import com.xemantic.annie.harness.content
-import com.xemantic.annie.harness.data
 import com.xemantic.annie.harness.testContents
+import com.xemantic.annie.harness.answer
 import com.xemantic.annie.harness.text
 import com.xemantic.annie.Actant
 import com.xemantic.annie.Cogitation
 import com.xemantic.annie.Constitution
 import com.xemantic.annie.Enunciation
+import com.xemantic.annie.Perceiver
 import com.xemantic.annie.Phenomenon
 import com.xemantic.annie.computer.local.LocalComputerProvider
 import com.xemantic.annie.harness.cognizer.Cognized
@@ -61,7 +62,7 @@ class LocalComputersTest {
                     enunciations.size == 1 -> Phenomenon.Intent(script = "agency.invoke(\"sub\", \"sub\")")
                     // the task, the intent invoking, the response to the intent, and the one to the invocation
                     enunciations.size == 4 -> Phenomenon.Intent(
-                        script = "agency.enunciate(\"got: \" + metacognition.readText(metacognition.cogitation().enunciations[3].phenomena.single()))\nagency.rest()"
+                        script = "agency.enunciate(\"got: \" + metacognition.readText(metacognition.cogitation().enunciations[3].phenomena.single()), perceivedBy = Perceiver.NONE, name = \"answer\")"
                     )
                     // answering, so that the cogitation rests, rather than inferring again and again
                     else -> text("unexpected: ${enunciations.last().phenomena}")
@@ -82,6 +83,6 @@ class LocalComputersTest {
         ))
 
         // then
-        assert(output.phenomena == listOf(text("got: echo: sub")))
+        assert(output.phenomena == listOf(answer("got: echo: sub")))
     }
 }

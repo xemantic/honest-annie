@@ -27,6 +27,7 @@ import com.xemantic.annie.Contents
 import com.xemantic.annie.Edit
 import com.xemantic.annie.Enunciation
 import com.xemantic.annie.Inference
+import com.xemantic.annie.Perceiver
 import com.xemantic.annie.Phenomenon
 import com.xemantic.annie.harness.cost
 import com.xemantic.annie.readBytes
@@ -223,8 +224,9 @@ class CogitationRecorder(
                 dir.resolve(editsFile).writeText(edits.json())
                 " [edits]($editsFile)"
             } ?: ""
-            // perceived by the cognizer only as its markup, see Phenomenon.Text.perceived
-            val unperceived = if ((phenomenon as? Text)?.perceived == false || (phenomenon as? Data)?.perceived == false) " not perceived" else ""
+            // perceived by the cognizer only as its markup, see Phenomenon.Text.perceivedBy
+            val perceivedBy = (phenomenon as? Text)?.perceivedBy ?: (phenomenon as? Data)?.perceivedBy
+            val unperceived = if (perceivedBy == null || perceivedBy == Perceiver.SELF) "" else " not perceived"
             "[$kind$suffix]($file)$edits$unperceived"
         }
         val responding = enunciation.respondsTo?.let { id ->

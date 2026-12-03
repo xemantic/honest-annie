@@ -22,6 +22,7 @@ import com.xemantic.annie.Actant
 import com.xemantic.annie.Cogitation
 import com.xemantic.annie.Contents
 import com.xemantic.annie.Enunciation
+import com.xemantic.annie.Perceiver
 import com.xemantic.annie.Phenomenon
 import com.xemantic.annie.Phenomenon.Monologue
 import com.xemantic.annie.readBytes
@@ -116,7 +117,7 @@ private val imageMediaTypes = setOf(MediaType.JPEG, MediaType.PNG, MediaType.GIF
  * followed by the outcomes of the cogitations it invoked, which the cogitation awaits before its next inference,
  * each text of them cut beyond [MAX_RESULT_TEXT_LENGTH] characters, telling how a script reads the rest of it:
  * an outcome perceived after the result, as a text of the user turn, is taken by the model for the words of the user.
- * A text or data not perceived, see [Phenomenon.Text.perceived], is perceived only by its markup, as it is stored, its name included,
+ * A text or data not perceived, see [Phenomenon.Text.perceivedBy], is perceived only by its markup, as it is stored, its name included,
  * so that the rendering stays the same, cached, once a later intent reads its content.
  *
  * @param contents keeping the content of the texts and data of the cogitation.
@@ -174,7 +175,7 @@ fun <P> Cogitation.toTurns(
                     val perceived = result ?: turns.userParts()
                     perceived.appendText(if (headed) text else "${enunciation.openingTag()}\n$text")
                     headed = true
-                    if (phenomenon is Data && phenomenon.perceived) contents.readBytes(phenomenon).toAttachment()?.let { perceived += it }
+                    if (phenomenon is Data && phenomenon.perceivedBy == Perceiver.SELF) contents.readBytes(phenomenon).toAttachment()?.let { perceived += it }
                     if (result == null) turns.replaceUserParts(perceived)
                 }
             }
@@ -304,8 +305,8 @@ private fun Phenomenon.Text.cut(text: String, enunciationIndex: Int, phenomenonI
 /** The text of this phenomenon, of a [Text] of the result of an intent [cut], see [Phenomenon.Text.cut]. */
 private fun Phenomenon.toText(contents: Contents, cut: Boolean, enunciationIndex: Int, phenomenonIndex: Int): String = when (this) {
     is Intent -> script
-    // only its markup, its content read by a script, see Phenomenon.Text.perceived
-    is Text if !perceived -> buildString {
+    // only its markup, its content read by a script, see Phenomenon.Text.perceivedBy
+    is Text if perceivedBy != Perceiver.SELF -> buildString {
         +"<annie:text"
         appendName(name)
         +" content-type=\"" + contentType.xmlEscaped() + '"'
@@ -327,7 +328,7 @@ private fun Phenomenon.toText(contents: Contents, cut: Boolean, enunciationIndex
         appendName(name)
         +" content-type=\"" + contentType.xmlEscaped() + '"'
         +" size=\"" + size + '"'
-        +(if (perceived) "/>" else " perceived=\"false\"/>")
+        +(if (perceivedBy == Perceiver.SELF) "/>" else " perceived=\"false\"/>")
     }
     is Impediment -> "<annie:impediment>\n$reason\n</annie:impediment>"
     is Monologue -> contents.readText(this)

@@ -18,6 +18,7 @@
 
 package com.xemantic.annie.harness.host
 
+import com.xemantic.annie.harness.answer
 import com.xemantic.annie.harness.content
 import com.xemantic.annie.harness.data
 import com.xemantic.annie.harness.monologue
@@ -35,6 +36,7 @@ import com.xemantic.annie.Enunciation
 import com.xemantic.annie.Inference
 import com.xemantic.annie.Invocation
 import com.xemantic.annie.id
+import com.xemantic.annie.Perceiver
 import com.xemantic.annie.Phenomenon
 import com.xemantic.annie.harness.cognizer.Cognized
 import com.xemantic.annie.harness.Skill
@@ -141,7 +143,7 @@ class HarnessTest {
         // given
         val cognizer = ScriptedCognizer(
             "agency.use(\"metacognition\")",
-            "agency.enunciate(\"depth \" + metacognition.cogitation().depth)\nagency.rest()"
+            "agency.enunciate(\"depth \" + metacognition.cogitation().depth, perceivedBy = Perceiver.NONE, name = \"answer\")"
         )
 
         // when
@@ -320,18 +322,17 @@ class HarnessTest {
         assert(impeded.outcomes.isEmpty())
     }
 
-    /** Intent enunciating output and resting, which ends the loop of inferences. */
-    private val restingIntent = "agency.enunciate(\"rested\")\nagency.rest()"
+    /** Intent enunciating only output not perceived, which rests the cogitation, ending the loop of inferences. */
+    private val restingIntent = "agency.enunciate(\"rested\", perceivedBy = Perceiver.NONE, name = \"answer\")"
 
     /** Intent enunciating the texts of all the outcomes of the cogitations invoked by the cogitation, responding to no intent of it. */
     private val respondedIntent = """
         import com.xemantic.annie.*
         val intents = metacognition.cogitation().enunciations.flatMap { it.phenomena }
             .filterIsInstance<Phenomenon.Intent>().map { it.id }
-        metacognition.cogitation().enunciations.filter { it.respondsTo != null && it.respondsTo !in intents }.forEach { response ->
-            agency.enunciate(metacognition.readText(response.phenomena.first()))
+        metacognition.cogitation().enunciations.filter { it.respondsTo != null && it.respondsTo !in intents }.forEachIndexed { i, response ->
+            agency.enunciate(metacognition.readText(response.phenomena.first()), perceivedBy = Perceiver.NONE, name = "outcome${'$'}i")
         }
-        agency.rest()
     """.trimIndent()
 
     /** The outcomes of the cogitations invoked by this one, the enunciations responding to none of its intents. */
@@ -347,14 +348,13 @@ class HarnessTest {
     private suspend fun Cogitation.invocation(): Invocation = checkNotNull(store.load(invokedId)?.invocation)
 
     @Test
-    fun `should rest cogitation right after intent enunciating output and resting`() = runTest(timeout = 5.minutes) {
+    fun `should rest cogitation right after intent enunciating only output not perceived`() = runTest(timeout = 5.minutes) {
         // given
         val cognizer = ScriptedCognizer(
             """
             import com.xemantic.annie.*
-            agency.enunciate("answer is 42")
-            agency.enunciate(byteArrayOf(4, 2), "application/octet-stream")
-            agency.rest()
+            agency.enunciate("answer is 42", perceivedBy = Perceiver.NONE, name = "answer")
+            agency.enunciate(byteArrayOf(4, 2), "application/octet-stream", perceivedBy = Perceiver.NONE, name = "bytes")
             "its value"
             """.trimIndent(),
             restingIntent
@@ -366,9 +366,9 @@ class HarnessTest {
         // then
         assert(output.actant == Actant.SELF)
         assert(output.phenomena == listOf(
-            text("answer is 42"),
-            data(byteArrayOf(4, 2), "application/octet-stream"),
-            text("its value")
+            answer("answer is 42"),
+            data(byteArrayOf(4, 2), "application/octet-stream").copy(perceivedBy = Perceiver.NONE, name = "bytes"),
+            text("its value").copy(name = "result")
         ))
         assert(cognizer.perceived.size == 1)
     }
@@ -385,26 +385,26 @@ class HarnessTest {
         assert(cognizer.perceived.size == 2)
         val perceived = cognizer.perceived[1].enunciations
         assert(perceived[perceived.size - 2].phenomena == listOf(text("interim"), text("29")))
-        assert(output.phenomena == listOf(text("rested")))
+        assert(output.phenomena == listOf(answer("rested")))
     }
 
     @Test
     fun `should rest with the value of a resting intent as the output`() = runTest(timeout = 5.minutes) {
         // given
-        val cognizer = ScriptedCognizer("agency.rest()\n6 * 7", restingIntent)
+        val cognizer = ScriptedCognizer("agency.enunciate(\"found\", perceivedBy = Perceiver.NONE, name = \"found\")\n6 * 7", restingIntent)
 
         // when
         val output = cognize(cognizer, cogitation())
 
         // then
         assert(cognizer.perceived.size == 1)
-        assert(output.phenomena == listOf(text("42")))
+        assert(output.phenomena == listOf(answer("found", name = "found"), text("42").copy(name = "result")))
     }
 
     @Test
-    fun `should perceive the impediment of an intent impeding, which does not rest though it asks to, and infer again`() = runTest(timeout = 5.minutes) {
+    fun `should perceive the impediment of an intent impeding, which does not rest though all it enunciated is not perceived, and infer again`() = runTest(timeout = 5.minutes) {
         // given
-        val cognizer = ScriptedCognizer("agency.enunciate(\"answer\")\nagency.rest()\nagency.impede(\"no file\")", restingIntent)
+        val cognizer = ScriptedCognizer("agency.enunciate(\"answer\", perceivedBy = Perceiver.NONE, name = \"answer\")\nagency.impede(\"no file\")", restingIntent)
 
         // when
         val output = cognize(cognizer, cogitation())
@@ -412,17 +412,18 @@ class HarnessTest {
         // then
         assert(cognizer.perceived.size == 2)
         val perceived = cognizer.perceived[1].enunciations
-        assert(perceived[perceived.size - 2].phenomena == listOf(text("answer"), Phenomenon.Impediment("no file")))
+        assert(perceived[perceived.size - 2].phenomena == listOf(answer("answer"), Phenomenon.Impediment("no file")))
         assert(perceived.last().actant.type == Actant.Type.COMPUTER)
-        assert(output.phenomena == listOf(text("rested")))
+        assert(output.phenomena == listOf(answer("rested")))
     }
 
     @Test
     fun `should read a text enunciated not perceived by its name in the next intent`() = runTest(timeout = 5.minutes) {
         // given
         val cognizer = ScriptedCognizer(
-            "agency.enunciate(\"[1, 2]\", \"application/json\", perceived = false, name = \"records\")",
-            "agency.enunciate(agency.readText(\"records\").removeSurrounding(\"[\", \"]\"))\nagency.rest()",
+            // enunciating what it perceives too, or it would rest
+            "agency.enunciate(\"[1, 2]\", \"application/json\", perceivedBy = Perceiver.NONE, name = \"records\")\nagency.enunciate(\"kept\")",
+            "agency.enunciate(agency.readText(\"records\").removeSurrounding(\"[\", \"]\"), perceivedBy = Perceiver.NONE, name = \"answer\")",
             restingIntent
         )
 
@@ -430,106 +431,65 @@ class HarnessTest {
         val output = cognize(cognizer, cogitation(usedSkills = emptyList()))
 
         // then
-        assert(output.phenomena == listOf(text("1, 2")))
+        assert(output.phenomena == listOf(answer("1, 2")))
     }
 
     @Test
-    fun `should tell an intent resting with nothing enunciated that it does not rest and infer again`() = runTest(timeout = 5.minutes) {
+    fun `should not rest by an intent enunciating also what is perceived and infer again`() = runTest(timeout = 5.minutes) {
         // given
-        val cognizer = ScriptedCognizer("agency.rest()", restingIntent)
+        val cognizer = ScriptedCognizer("agency.enunciate(\"[1, 2]\", perceivedBy = Perceiver.NONE, name = \"records\")\nagency.enunciate(\"2 records\")", restingIntent)
 
         // when
         val output = cognize(cognizer, cogitation())
 
         // then
         assert(cognizer.perceived.size == 2)
-        assert("nothing is enunciated" in cognizer.perceived[1].enunciations.last().phenomena.first().content)
-        assert(output.phenomena == listOf(text("rested")))
+        val perceived = cognizer.perceived[1].enunciations
+        assert(perceived[perceived.size - 2].phenomena == listOf(answer("[1, 2]", name = "records"), text("2 records")))
+        assert(output.phenomena == listOf(answer("rested")))
     }
 
     /**
-     * Unfolds a tree of three levels: the root expressing its [root] intents one after another, a middle cogitation its [middle] ones,
-     * counted by [middleInferences], and each leaf enunciating its judgment of its prompt named `answer` and resting,
-     * or failing, when [failingLeaves], every cogitation answering with text once its script goes unexpected.
+     * Unfolds a tree of two levels: the root expressing its [root] intents one after another,
+     * and each leaf enunciating its judgment of its prompt named `answer`, not perceived, which rests it,
+     * every cogitation answering with text once its script goes unexpected.
      */
-    private class TreeCognizer(
-        private val root: List<String>,
-        private val middle: List<String> = emptyList(),
-        private val failingLeaves: Boolean = false
-    ) : Cognizer {
+    private class TreeCognizer(private val root: List<String>) : Cognizer {
         val rootPerceived = mutableListOf<Cogitation>()
-        val middleInferences = AtomicInteger()
         private val leaves = ConcurrentHashMap.newKeySet<String>()
         override suspend fun cognize(cogitation: Cogitation): Cognized = Cognized(listOf(when (cogitation.depth) {
             0 -> {
                 rootPerceived += cogitation
                 root.getOrNull(rootPerceived.size - 1)?.let { Phenomenon.Intent(script = it) } ?: text("unexpected")
             }
-            1 if middle.isNotEmpty() -> middle.getOrNull(middleInferences.getAndIncrement())?.let { Phenomenon.Intent(script = it) } ?: text("recovered")
-            else -> when {
-                !leaves.add(cogitation.prompt) -> text("unexpected")
-                failingLeaves -> error("boom")
-                else -> Phenomenon.Intent(script = "agency.enunciate(\"judged ${cogitation.prompt}\", name = \"answer\")\nagency.rest()")
-            }
+            else -> if (!leaves.add(cogitation.prompt)) text("unexpected")
+                else Phenomenon.Intent(script = "agency.enunciate(\"judged ${cogitation.prompt}\", perceivedBy = Perceiver.NONE, name = \"answer\")")
         }))
     }
 
     @Test
-    fun `should rest a cogitation whose intent rests once the cogitations it invoked rest, forwarding their outcomes named by their path`() = runTest(timeout = 5.minutes) {
+    fun `should not rest by an intent invoking though all it enunciated is not perceived, and infer again once the invoked rest`() = runTest(timeout = 5.minutes) {
         // given
         val cognizer = TreeCognizer(
             root = listOf(
-                "agency.invoke(\"middle\", \"split\")",
-                "agency.enunciate(agency.readText(\"middle/leaf2/answer\"))\nagency.rest()"
-            ),
-            middle = listOf("agency.enunciate(\"split in two\")\nagency.invoke(\"leaf1\", \"a\")\nagency.invoke(\"leaf2\", \"b\")\nagency.rest()")
+                "agency.enunciate(\"split in two\", perceivedBy = Perceiver.NONE, name = \"plan\")\nagency.invoke(\"leaf1\", \"a\")\nagency.invoke(\"leaf2\", \"b\")\n6 * 7",
+                "agency.enunciate(agency.readText(\"leaf2/answer\"), perceivedBy = Perceiver.NONE, name = \"answer\")"
+            )
         )
 
         // when
         val output = cognize(cognizer, cogitation())
 
         // then
-        assert(cognizer.middleInferences.get() == 1)
-        val outcomes = cognizer.rootPerceived[1].outcomes
-        assert(outcomes.map { it.invocation } == listOf("middle", "middle/leaf1", "middle/leaf2"))
-        assert(outcomes.map { it.phenomena } == listOf(
-            listOf(text("split in two")),
-            listOf(text("judged a").copy(name = "answer")),
-            listOf(text("judged b").copy(name = "answer"))
+        assert(cognizer.rootPerceived.size == 2)
+        val perceived = cognizer.rootPerceived[1]
+        // the value of an intent which does not rest is perceived
+        assert(perceived.enunciations[2].phenomena == listOf(answer("split in two", name = "plan"), text("42")))
+        assert(perceived.outcomes.map { it.invocation to it.phenomena } == listOf(
+            "leaf1" to listOf(answer("judged a")),
+            "leaf2" to listOf(answer("judged b"))
         ))
-        assert(output.phenomena.map { it.content } == listOf("judged b"))
-    }
-
-    @Test
-    fun `should infer again when a cogitation invoked by a resting intent is impeded`() = runTest(timeout = 5.minutes) {
-        // given
-        val cognizer = TreeCognizer(
-            root = listOf("agency.invoke(\"middle\", \"split\")", restingIntent),
-            middle = listOf("agency.invoke(\"leaf\", \"a\")\nagency.rest()"),
-            failingLeaves = true
-        )
-
-        // when
-        cognize(cognizer, cogitation())
-
-        // then
-        assert(cognizer.middleInferences.get() == 2)
-        val outcomes = cognizer.rootPerceived[1].outcomes
-        assert(outcomes.map { it.invocation } == listOf("middle"))
-        assert(outcomes.single().phenomena == listOf(text("recovered")))
-    }
-
-    @Test
-    fun `should rest the root whose intent rests once the cogitations it invoked rest, with their outcomes as its output`() = runTest(timeout = 5.minutes) {
-        // given
-        val cognizer = TreeCognizer(root = listOf("agency.invoke(\"leaf1\", \"a\")\nagency.invoke(\"leaf2\", \"b\")\nagency.rest()"))
-
-        // when
-        val output = cognize(cognizer, cogitation())
-
-        // then
-        assert(cognizer.rootPerceived.size == 1)
-        assert(output.phenomena == listOf(text("judged a").copy(name = "answer"), text("judged b").copy(name = "answer")))
+        assert(output.phenomena == listOf(answer("judged b")))
     }
 
     @Test
@@ -539,7 +499,7 @@ class HarnessTest {
         val cognizer = Cognizer { cogitation ->
             perceived += cogitation
             if (perceived.size == 1) Cognized(
-                listOf(Phenomenon.Intent(script = "agency.enunciate(\"truncated\")\nagency.rest()", id = "cut")),
+                listOf(Phenomenon.Intent(script = "agency.enunciate(\"truncated\", perceivedBy = Perceiver.NONE, name = \"answer\")", id = "cut")),
                 Inference(model = "scripted", provider = "test", stop = Inference.Stop(Inference.Stop.Kind.TRUNCATED, "max_tokens"))
             ) else Cognized(listOf(Phenomenon.Intent(script = restingIntent)))
         }
@@ -552,7 +512,7 @@ class HarnessTest {
         val response = perceived[1].enunciations.last()
         assert(response.actant.type == Actant.Type.COMPUTER && response.respondsTo == "cut")
         assert((response.phenomena.first() as Phenomenon.Impediment).reason.startsWith("Inference not completed, stopped by max_tokens"))
-        assert(output.phenomena == listOf(text("rested")))
+        assert(output.phenomena == listOf(answer("rested")))
     }
 
     @Test
@@ -596,7 +556,7 @@ class HarnessTest {
         // given
         val cognizer = ScriptedCognizer(
             "6 * 7",
-            "agency.enunciate(\"answer is 42\")\nagency.rest()"
+            "agency.enunciate(\"answer is 42\", perceivedBy = Perceiver.NONE, name = \"answer\")"
         )
 
         // when
@@ -618,14 +578,14 @@ class HarnessTest {
         // given
         val cognizer = ScriptedCognizer(
             "6 * 7",
-            "agency.enunciate(\"answer is 42\")\nagency.rest()"
+            "agency.enunciate(\"answer is 42\", perceivedBy = Perceiver.NONE, name = \"answer\")"
         )
 
         // when
         val output = cognize(cognizer, cogitation())
 
         // then
-        assert(output.phenomena == listOf(text("answer is 42")))
+        assert(output.phenomena == listOf(answer("answer is 42")))
         assert(cognizer.perceived.size == 2)
         val perceived = cognizer.perceived.last().enunciations
         val intent = perceived[perceived.size - 3].phenomena.single() as Phenomenon.Intent
@@ -652,7 +612,7 @@ class HarnessTest {
         val output = cognize(cognizer, cogitation())
 
         // then
-        assert(output.phenomena == listOf(text("echo: sub")))
+        assert(output.phenomena.map { it.content } == listOf("echo: sub"))
         assert(cognizer.perceived.size == 2)
     }
 
@@ -677,7 +637,7 @@ class HarnessTest {
     }
 
     @Test
-    fun `should tell intent producing no phenomena that nothing is perceived and infer again`() = runTest(timeout = 5.minutes) {
+    fun `should perceive that an intent producing no phenomena enunciated nothing and infer again`() = runTest(timeout = 5.minutes) {
         // given
         val cognizer = ScriptedCognizer("println(42)", restingIntent)
 
@@ -685,11 +645,11 @@ class HarnessTest {
         val output = cognize(cognizer, cogitation())
 
         // then
-        assert(output.phenomena == listOf(text("rested")))
+        assert(output.phenomena == listOf(answer("rested")))
         assert(cognizer.perceived.size == 2)
-        val response = cognizer.perceived[1].enunciations.last()
-        assert(response.actant.type == Actant.Type.COMPUTER)
-        assert(response.phenomena.first().content.startsWith("The intent evaluated to nothing"))
+        val perceived = cognizer.perceived[1].enunciations
+        assert(perceived[perceived.size - 2].actant == Actant.SELF && perceived[perceived.size - 2].phenomena == listOf(text("No enunciations")))
+        assert(perceived.last().actant.type == Actant.Type.COMPUTER)
     }
 
     @Test
@@ -704,7 +664,7 @@ class HarnessTest {
         val output = cognize(cognizer, cogitation())
 
         // then
-        assert(output.phenomena == listOf(text("rested")))
+        assert(output.phenomena == listOf(answer("rested")))
         assert(cognizer.perceived.size == 2)
         val response = cognizer.perceived[1].enunciations.last()
         assert(response.actant.type == Actant.Type.COMPUTER)
@@ -716,14 +676,14 @@ class HarnessTest {
         // given
         val cognizer = ScriptedCognizer(
             " \n",
-            "agency.enunciate(\"fetched\")\nagency.rest()"
+            "agency.enunciate(\"fetched\", perceivedBy = Perceiver.NONE, name = \"answer\")"
         )
 
         // when
         val output = cognize(cognizer, cogitation())
 
         // then
-        assert(output.phenomena == listOf(text("fetched")))
+        assert(output.phenomena == listOf(answer("fetched")))
         assert(cognizer.perceived.size == 2)
         val response = cognizer.perceived[1].enunciations.last()
         assert(response.actant.type == Actant.Type.COMPUTER)
@@ -800,9 +760,9 @@ class HarnessTest {
         // given
         val cognizer = SteppingCognizer(
             { Phenomenon.Intent(script = "agency.invoke(\"judge\", \"Judge 1\")") },
-            { Phenomenon.Intent(script = "agency.enunciate(agency.readText(\"judge/summary\") + \"; \" + agency.readText(\"judge/judgments\").uppercase())\nagency.rest()") },
+            { Phenomenon.Intent(script = "agency.enunciate(agency.readText(\"judge/summary\") + \"; \" + agency.readText(\"judge/judgments\").uppercase(), perceivedBy = Perceiver.NONE, name = \"answer\")") },
             invoked = {
-                Phenomenon.Intent(script = "agency.enunciate(\"1 judged\", name = \"summary\")\nagency.enunciate(\"1: num\", \"text/plain\", perceived = false, name = \"judgments\")\nagency.rest()")
+                Phenomenon.Intent(script = "agency.enunciate(\"1 judged\", perceivedBy = Perceiver.NONE, name = \"summary\")\nagency.enunciate(\"1: num\", \"text/plain\", perceivedBy = Perceiver.NONE, name = \"judgments\")")
             }
         )
 
@@ -813,8 +773,31 @@ class HarnessTest {
         assert(cognizer.perceived.size == 2)
         val outcome = cognizer.perceived[1].enunciations.last()
         assert(outcome.isOutcome && outcome.invocation == "judge")
-        assert(outcome.phenomena == listOf(text("1 judged").copy(name = "summary"), text("1: num", "text/plain").copy(perceived = false, name = "judgments")))
+        assert(outcome.phenomena == listOf(answer("1 judged", name = "summary"), answer("1: num", "text/plain", name = "judgments")))
         assert(output.phenomena.map { it.content } == listOf("1 judged; 1: NUM"))
+    }
+
+    @Test
+    fun `should perceive whole what an invoked cogitation enunciated to its invoker and only the markup of what none perceives`() = runTest(timeout = 5.minutes) {
+        // given
+        val cognizer = SteppingCognizer(
+            { Phenomenon.Intent(script = "agency.invoke(\"judge\", \"Judge 1\")") },
+            { Phenomenon.Intent(script = "agency.enunciate(agency.readText(\"judge/judgments\").uppercase(), perceivedBy = Perceiver.INVOKER)") },
+            invoked = {
+                Phenomenon.Intent(script = "agency.enunciate(\"1: num\", \"text/plain\", perceivedBy = Perceiver.NONE, name = \"judgments\")\nagency.enunciate(\"1 judged\", perceivedBy = Perceiver.INVOKER)\n6 * 7")
+            }
+        )
+
+        // when
+        val output = cognize(cognizer, cogitation(usedSkills = emptyList()))
+
+        // then
+        assert(cognizer.perceived.size == 2)
+        val outcome = cognizer.perceived[1].enunciations.last()
+        assert(outcome.isOutcome && outcome.invocation == "judge")
+        assert(outcome.phenomena == listOf(answer("1: num", "text/plain", name = "judgments"), text("1 judged"), text("42").copy(name = "result")))
+        // and so does the invoker of the root
+        assert(output.phenomena == listOf(text("1: NUM")))
     }
 
     @Test
@@ -850,7 +833,7 @@ class HarnessTest {
         val output = cognize(cognizer, cogitation())
 
         // then
-        assert(output.phenomena == listOf(text("1: NUM")))
+        assert(output.phenomena.map { it.content } == listOf("1: NUM"))
     }
 
     @Test
@@ -959,14 +942,14 @@ class HarnessTest {
     @Test
     fun `should unfold the cogitation step after step until self enunciates last`() = runTest(timeout = 5.minutes) {
         // given
-        val cognizer = ScriptedCognizer("\"step 1\"", "\"step 2\"", "agency.enunciate(\"after \" + metacognition.cogitation().enunciations.size)\nagency.rest()")
+        val cognizer = ScriptedCognizer("\"step 1\"", "\"step 2\"", "agency.enunciate(\"after \" + metacognition.cogitation().enunciations.size, perceivedBy = Perceiver.NONE, name = \"answer\")")
 
         // when
         val output = cognize(cognizer, cogitation())
 
         // then
         // the task, then two intents, each with its value enunciated and the response to it, then the intent enunciating the output
-        assert(output.phenomena == listOf(text("after 8")))
+        assert(output.phenomena == listOf(answer("after 8")))
         assert(cognizer.perceived.map { it.enunciations.size } == listOf(1, 4, 7))
     }
 
@@ -974,7 +957,7 @@ class HarnessTest {
     fun `should resolve declarations through agency of intent`() = runTest(timeout = 5.minutes) {
         // given
         val cognizer = ScriptedCognizer(
-            "agency.enunciate(agency.resolveDeclaration(\"com.xemantic.annie.Agency\") ?: \"not found\")\nagency.rest()"
+            "agency.enunciate(agency.resolveDeclaration(\"com.xemantic.annie.Agency\") ?: \"not found\", perceivedBy = Perceiver.NONE, name = \"answer\")"
         )
 
         // when
@@ -983,7 +966,7 @@ class HarnessTest {
         // then
         val text = output.phenomena.single().content
         assert("interface Agency" in text)
-        assert("suspend fun enunciate(text: String, contentType: String, perceived: Boolean, name: String?)" in text)
+        assert("suspend fun enunciate(text: String, contentType: String, perceivedBy: Perceiver, name: String?)" in text)
     }
 
     @Test
@@ -992,8 +975,7 @@ class HarnessTest {
         val cognizer = ScriptedCognizer(
             """
             import com.xemantic.annie.*
-            agency.enunciate(agency.bash("echo hello").stdout, "text/plain")
-            agency.rest()
+            agency.enunciate(agency.bash("echo hello").stdout, "text/plain", perceivedBy = Perceiver.NONE, name = "answer")
             """.trimIndent()
         )
 
@@ -1001,7 +983,7 @@ class HarnessTest {
         val output = cognize(cognizer, cogitation())
 
         // then
-        assert(output.phenomena == listOf(text("hello\n", "text/plain")))
+        assert(output.phenomena == listOf(answer("hello\n", "text/plain")))
     }
 
     @Test
@@ -1016,7 +998,7 @@ class HarnessTest {
         val output = cognize(cognizer, cogitation())
 
         // then
-        assert(output.phenomena == listOf(text("echo: sub")))
+        assert(output.phenomena.map { it.content } == listOf("echo: sub"))
         val perceived = cognizer.perceived[1]
         // the response to the intent, then the outcome of the cogitation it invoked
         assert(perceived.enunciations.dropLast(1).last().respondsTo == perceived.enunciations[1].phenomena.filterIsInstance<Phenomenon.Intent>().single().id)
@@ -1047,7 +1029,7 @@ class HarnessTest {
         val output = cognize(cognizer, cogitation())
 
         // then
-        assert(output.phenomena == listOf(text("SELF self")))
+        assert(output.phenomena.map { it.content } == listOf("SELF self"))
     }
 
     @Test
@@ -1068,7 +1050,7 @@ class HarnessTest {
         assert(cognizer.perceived.size == 2)
         val responses = cognizer.perceived[1].enunciations.takeLast(2)
         assert(responses.all { it.respondsTo != null })
-        assert(output.phenomena.toSet() == setOf(text("echo: first"), text("echo: second")))
+        assert(output.phenomena.map { it.content }.toSet() == setOf("echo: first", "echo: second"))
     }
 
     @Test
@@ -1096,11 +1078,11 @@ class HarnessTest {
         cognize(cognizer, cogitation())
 
         // then
-        // each inference consumes as many tokens as the enunciations it perceived: 1, then 3
+        // each inference consumes as many tokens as the enunciations it perceived: 1, then 4, the intent enunciating that it enunciated nothing
         val responses = cognizer.perceived.last().enunciations.filter { it.actant.type == Actant.Type.COMPUTER }
         assert(responses.map { it.phenomena.last() } == listOf(
             text("Spent by this cogitation so far: 1 inference(s), 1 token(s).", "text/plain"),
-            text("Spent by this cogitation so far: 2 inference(s), 4 token(s).", "text/plain")
+            text("Spent by this cogitation so far: 2 inference(s), 5 token(s).", "text/plain")
         ))
     }
 
@@ -1108,19 +1090,19 @@ class HarnessTest {
     fun `should tell cognizer what its tree may still spend of the token budget and time only once little is left`() = runTest(timeout = 5.minutes) {
         // given
         val cognizer = ScriptedCognizer("val a = 6 * 7", "val b = 6 * 8", restingIntent)
-        val host = HarnessHost(cognizer, store, contents = testContents, tokenBudget = 5, timeLimit = 90.minutes, computers = computers)
+        val host = HarnessHost(cognizer, store, contents = testContents, tokenBudget = 6, timeLimit = 90.minutes, computers = computers)
 
         // when
         host.cognize(cogitation())
 
         // then
-        // each inference consumes as many tokens as the enunciations it perceived: 1, then 3
+        // each inference consumes as many tokens as the enunciations it perceived: 1, then 4, the intent enunciating that it enunciated nothing
         val responses = cognizer.perceived.last().enunciations.filter { it.actant.type == Actant.Type.COMPUTER }
         val first = responses[0].phenomena.last().content
         val second = responses[1].phenomena.last().content
         // a budget told at every step is spent rather than guarded, see the Fable constitution
         assert(first == "Spent by this cogitation so far: 1 inference(s), 1 token(s).")
-        assert(second.startsWith("Spent by this cogitation so far: 2 inference(s), 4 token(s). Left to the whole tree of cogitations: 1 of 5 token(s)"))
+        assert(second.startsWith("Spent by this cogitation so far: 2 inference(s), 5 token(s). Left to the whole tree of cogitations: 1 of 6 token(s)"))
         assert("A fifth or less of what you may spend is left" in second)
     }
 
@@ -1206,7 +1188,7 @@ class HarnessTest {
             respondedIntent,
             invoked = {
                 if (it.enunciations.size == 1) Phenomenon.Intent(script = "agency.use(\"metacognition\")")
-                else Phenomenon.Intent(script = "agency.enunciate(\"depth \" + metacognition.cogitation().depth)\nagency.rest()")
+                else Phenomenon.Intent(script = "agency.enunciate(\"depth \" + metacognition.cogitation().depth, perceivedBy = Perceiver.NONE, name = \"answer\")")
             }
         )
 
@@ -1214,7 +1196,7 @@ class HarnessTest {
         val output = cognize(cognizer, cogitation())
 
         // then
-        assert(output.phenomena == listOf(text("depth 1")))
+        assert(output.phenomena.map { it.content } == listOf("depth 1"))
         assert(cognizer.perceived[1].invocation().prompt == "sub at depth 0")
     }
 
@@ -1428,7 +1410,7 @@ class HarnessTest {
                 listOf(Phenomenon.Intent(script = "error(\"discarded\")")),
                 Inference(model = "refusing", provider = "test", stop = Inference.Stop(Inference.Stop.Kind.REFUSED, "refusal"))
             ) else Cognized(
-                listOf(Phenomenon.Intent(script = "agency.enunciate(\"fetched\")\nagency.rest()")),
+                listOf(Phenomenon.Intent(script = "agency.enunciate(\"fetched\", perceivedBy = Perceiver.NONE, name = \"answer\")")),
                 Inference(model = "falling back", provider = "test", stop = Inference.Stop(Inference.Stop.Kind.COMPLETED, "end_turn"))
             )
         }
@@ -1439,7 +1421,7 @@ class HarnessTest {
         // then
         val root = recordingDir.listDirectoryEntries().single()
         assert(root.resolve("003-discarded-1-1-self-intent.kts").readText() == "error(\"discarded\")")
-        assert(root.resolve("003-1-self-intent.kts").readText() == "agency.enunciate(\"fetched\")\nagency.rest()")
+        assert(root.resolve("003-1-self-intent.kts").readText() == "agency.enunciate(\"fetched\", perceivedBy = Perceiver.NONE, name = \"answer\")")
         assert(root.resolve("inferences.json").readText().contains("\"enunciation\": \"003-discarded-1\""))
     }
 
@@ -1467,7 +1449,7 @@ class HarnessTest {
     fun `should record output of root cogitation`() = runTest(timeout = 5.minutes) {
         // given
         val recordingDir = createTempDirectory("cogitations")
-        val cognizer = ScriptedCognizer("agency.enunciate(\"answer is 42\")\nagency.rest()")
+        val cognizer = ScriptedCognizer("agency.enunciate(\"answer is 42\", perceivedBy = Perceiver.NONE, name = \"answer\")")
 
         // when
         HarnessHost(cognizer, store, recordingDir = recordingDir, contents = testContents, computers = computers).cognize(cogitation())
@@ -1486,14 +1468,14 @@ class HarnessTest {
             fun describe(n: Int) = "answer is ${'$'}n"
             "declared"
             """.trimIndent(),
-            "agency.enunciate(describe(answer))\nagency.rest()"
+            "agency.enunciate(describe(answer), perceivedBy = Perceiver.NONE, name = \"answer\")"
         )
 
         // when
         val output = cognize(cognizer, cogitation())
 
         // then
-        assert(output.phenomena == listOf(text("answer is 42")))
+        assert(output.phenomena == listOf(answer("answer is 42")))
     }
 
     /**
@@ -1565,7 +1547,7 @@ class HarnessTest {
         val output = cognize(cognizer, cogitation())
 
         // then
-        assert(output.phenomena == listOf(text("shared")))
+        assert(output.phenomena.map { it.content } == listOf("shared"))
         val invocation = cognizer.perceived[1].invocation()
         assert(invocation.computer == null && invocation.repl == null)
     }
@@ -1583,7 +1565,7 @@ class HarnessTest {
         val output = HarnessHost(cognizer, store, contents = testContents, computers = gpuComputers).cognize(cogitation())
 
         // then
-        assert(output.phenomena == listOf(text("not shared")))
+        assert(output.phenomena.map { it.content } == listOf("not shared"))
         val invocation = cognizer.perceived[1].invocation()
         val computer = invocation.computer
         assert(computer != null && computer.type == "GPU64GB" && computer.id != cognizer.perceived[0].computer.id)
@@ -1599,7 +1581,7 @@ class HarnessTest {
         val output = cognize(cognizer, cogitation())
 
         // then
-        assert(output.phenomena == listOf(text("not shared")))
+        assert(output.phenomena.map { it.content } == listOf("not shared"))
     }
 
     @Test
