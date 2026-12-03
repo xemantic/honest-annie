@@ -72,12 +72,11 @@ class ConstitutionTest {
     }
 
     @Test
-    fun `should load the constitution of Claude Fable`() {
+    fun `should load the default constitution for a model of no family having its own, e g Claude Fable`() {
         // when
         val loaded = constitution(model = "claude-fable-5-2")
 
         // then
-        // nothing is adjusted for it yet
         assert(loaded == defaultConstitution)
         assert(loaded != constitution(model = "deepseek-v4_1-flash"))
         assert(loaded.startsWith("# The constitution of honest-annie\n\n## Your identity\n"))

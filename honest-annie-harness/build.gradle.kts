@@ -65,7 +65,7 @@ tasks.named<JavaExec>("run") {
 // and of the skills, Python, the metacognition, JSON and the harness, as resources,
 // the API without its implementation, being of expect declarations, whose actual ones the constitutions omit:
 // constitution.md, the default one, of common.md, constitutions/<family>.md, the ones of model families, see Constitution.kt,
-// of <vendor>/<family>.md, e.g. anthropic/claude-fable.md, the vendor only organizing them, each including common.md by {{> common.md}},
+// of <vendor>/<family>.md, e.g. anthropic/claude-sonnet.md, the vendor only organizing them, each including common.md by {{> common.md}},
 // and adding what is specific to its family, all of src/constitutions of the API,
 // and skills/<name>.md, the documents of the core skills, listed by skills/index, see Skills.kt,
 // the templates kept next to the sources they paste, in src/skills of the API, or in src/main/skills of the harness for the harness skill.
