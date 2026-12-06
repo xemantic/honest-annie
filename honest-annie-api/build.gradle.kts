@@ -19,12 +19,18 @@ kotlin {
         common {
             group("impl") {
                 withJvm()
+                withJs()
                 withNative()
             }
         }
     }
 
     jvm()
+    // the browser, so that the web application renders the cogitations by the classes the harness records them with,
+    // tested on Node.js, which needs no browser
+    js {
+        nodejs()
+    }
     // native, so that a harness compiled natively can use it, the executor staying on the JVM,
     // switched off for now
     //macosArm64()
@@ -39,9 +45,6 @@ kotlin {
                 api(libs.kotlinx.serialization.json)
                 // await of the scripts
                 api(libs.kotlinx.coroutines.core)
-                // the SHA-256 of the id of a constitution, by the cryptography of each platform
-                implementation(libs.cryptography.core)
-                implementation(libs.cryptography.provider.optimal)
             }
         }
 

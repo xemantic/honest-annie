@@ -75,14 +75,13 @@ import kotlin.time.Instant
  * @property reason of the alteration, null for an original one
  */
 data class Constitution(
+    val id: String,
     val text: String,
     val model: String,
     val alters: String? = null,
     val reason: String? = null,
     val created: Instant = Clock.System.now()
-) {
-    fun altered(text: String, reason: String, model: String = this.model) = Constitution(text, model, alters = id, reason = reason)
-}
+)
 
 /** A code-based intent is using an agency instance to act. */
 interface Agency {
@@ -95,6 +94,15 @@ interface Agency {
     val repl: String
     /** Requests [skills] to be used in subsequent intents */
     suspend fun use(vararg skills: String)
+    /**
+     * Alters the [constitution] for the [reason]
+     * @throws IllegalArgumentException when the host refuses the alteration
+     */
+    suspend fun alterConstitution(
+        text: String,
+        reason: String,
+        model: String = constitution.model
+    ): Constitution
     /**
      * Invokes a child-cogitation under the [constitution], its first enunciation being the [prompt].
      * Returns immediately: once the current intent is executed, the children unfold, and the current cogitation awaits them,
@@ -166,9 +174,6 @@ interface Agency {
      */
     suspend fun readBytes(path: String): ByteArray
 }
-
-/** SHA-256 of all but [Constitution.created], in hex, referred to by the constitutions altering it, see [Constitution.alters] */
-val Constitution.id: String
 
 /** Executes the [script] with `bash` */
 suspend fun Agency.bash(

@@ -20,6 +20,7 @@ package com.xemantic.annie.harness.cognizer
 
 import com.xemantic.annie.Cogitation
 import com.xemantic.annie.Constitution
+import com.xemantic.annie.harness.host.newConstitution
 import com.xemantic.annie.harness.text
 import com.xemantic.kotlin.test.assert
 import kotlinx.coroutines.awaitCancellation
@@ -31,7 +32,7 @@ import kotlin.time.Duration.Companion.minutes
 
 class CognizerTest {
 
-    private val cogitation = Cogitation(constitution = Constitution("", "test-model"), enunciations = emptyList())
+    private val cogitation = Cogitation(constitution = newConstitution("", "test-model"), enunciations = emptyList())
 
     @Test
     fun `should infer again when an inference stalls beyond the limit`() = runTest {

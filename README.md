@@ -224,10 +224,10 @@ sequenceDiagram
    Each cogitation is recorded with the `constitution.md` it is unfolded under,
    so every modification can be observed beside the cogitation it unfolded,
    not inferred afterwards.
-   A constitution altered for an invoked cogitation, by `agency.constitution.altered(text, reason)`,
-   is kept with the one it alters, and the reason,
+   The constitution of a cogitation altered by its intent, by `agency.alterConstitution(text, reason)`, e.g. for a cogitation it invokes,
+   is altered by the host, which can refuse, and keeps it with the one it alters, and the reason,
    while each inference records the constitution it was inferred under, see `Inference.constitution`,
-   so that the model which altered a constitution is the one of the inference of the intent invoking under it,
+   so that the model which altered a constitution is the one of the inference of the intent altering it,
    and the history of every constitution can be read, also by `metacognition.constitutions(model)`.
 3. **Oversight of whole-program actions** (planned).
    Each action is a complete script available before execution,
@@ -324,6 +324,17 @@ and a writeup.
   and the application, see [Main.kt](honest-annie-harness/src/main/kotlin/host/Main.kt).
 - [honest-annie-executor](honest-annie-executor): the execution of intents,
   in Kotlin script sessions, with the Python embedded by Jep, processes, and HTTP.
+- [honest-annie-server](honest-annie-server): the server of the recorded cogitations,
+  read back from the `cogitations` directory, see [Recordings.kt](honest-annie-server/src/commonMain/kotlin/Recordings.kt),
+  and served as JSON, with the web application packaged into it.
+- [honest-annie-viewmodel](honest-annie-viewmodel): the view model of the web application,
+  the state it shows, with no DOM, and the client of the server it is loaded from,
+  depending only on the API and the Ktor client, so that it is tested without a browser,
+  and shared with an application of another platform.
+- [honest-annie-web](honest-annie-web): the web application rendering a recorded cogitation, in Kotlin/JS,
+  receiving it from the server as the classes of the API:
+  a view of the state of the view model, built by the DOM DSL of [xemantic-kotlin-js](https://github.com/xemantic/xemantic-kotlin-js),
+  rendering Markdown by [markanywhere](https://github.com/xemantic/markanywhere).
 
 Each computer is an executor process of the host, without isolation from it.
 How a cogitation could invoke another one in an environment of its own is sketched in [docs/isolated-invocations.md](docs/isolated-invocations.md).
@@ -427,6 +438,16 @@ Without `python3-venv`, `python3 -m venv` leaves a virtual environment with no `
 remove the `.venv` it left, or run `.venv/bin/python -m ensurepip`, and build again.
 
 `./gradlew listModels [-Pprompt="text"]` lists the models served at `OPENAI_BASE_URL`.
+
+### Viewing the recorded cogitations
+
+`./gradlew :honest-annie-server:runJvm` serves the cogitations recorded in `cogitations`,
+together with the web application rendering them, at <http://localhost:8090>, to this machine only.
+Another directory is given as `-Pcogitations=…`, and another port as `-Pport=…`.
+
+While developing the web application, run `./gradlew :honest-annie-web:jsBrowserDevelopmentRun --continuous` next to the server:
+it serves the application at <http://localhost:8080>, reloading it on every change,
+and passes the requests of `/api` to the server.
 
 ### Running without a JDK
 

@@ -44,7 +44,7 @@ class LocalComputerProviderTest {
 
     private val contents = InMemoryContents()
 
-    private val context = IntentContext(Cogitation(constitution = Constitution("", "test-model"), enunciations = emptyList()), ancestorCogitations = emptyList(), contents = contents)
+    private val context = IntentContext(Cogitation(constitution = Constitution("kept", "", "test-model"), enunciations = emptyList()), ancestorCogitations = emptyList(), contents = contents)
 
     private val pid = Phenomenon.Intent(script = "ProcessHandle.current().pid()")
 

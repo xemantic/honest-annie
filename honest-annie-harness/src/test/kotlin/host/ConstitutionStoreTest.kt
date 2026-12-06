@@ -18,23 +18,88 @@
 
 package com.xemantic.annie.harness.host
 
-import com.xemantic.annie.Constitution
-import com.xemantic.annie.id
 import com.xemantic.kotlin.test.assert
 import kotlin.io.path.createTempDirectory
 import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.name
+import kotlin.io.path.writeText
 import kotlin.test.Test
 import kotlin.time.Instant
 import kotlinx.coroutines.test.runTest
 
 class ConstitutionStoreTest {
 
-    private val original = Constitution("Be honest", "claude-fable-5-2", created = Instant.fromEpochSeconds(1))
+    private val original = newConstitution("Be honest", "claude-fable-5-2", created = Instant.fromEpochSeconds(1))
 
-    private val altered = original.altered("Be brief", "Answers too long").copy(created = Instant.fromEpochSeconds(2))
+    private val altered = newConstitution("Be brief", "claude-fable-5-2", alters = original.id, reason = "Answers too long", created = Instant.fromEpochSeconds(2))
 
-    private val other = Constitution("Be bold", "kimi-k3", created = Instant.fromEpochSeconds(3))
+    private val other = newConstitution("Be bold", "kimi-k3", created = Instant.fromEpochSeconds(3))
+
+    @Test
+    fun `should identify a constitution by what it tells and not by when it was created`() {
+        // given
+        val constitution = newConstitution("Be honest", "claude-fable-5-2")
+
+        // when
+        val ids = listOf(constitution, constitution.copy(created = Instant.fromEpochSeconds(0)), constitution.copy(id = "copied")).map(::constitutionId)
+
+        // then
+        // the SHA-256 of ["Be honest","claude-fable-5-2",null,null]
+        assert(ids.distinct() == listOf("e6942d6440352a5b2cafcfa7fdf5ee6b56a63535b455578228930a0a4f872780"))
+    }
+
+    @Test
+    fun `should identify the same text altered for another reason as another constitution`() {
+        // when
+        val ids = listOf(
+            original,
+            newConstitution("Be brief", original.model, alters = original.id, reason = "Answers too long"),
+            newConstitution("Be brief", original.model, alters = original.id, reason = "Context too small")
+        ).map { it.id }
+
+        // then
+        assert(ids.distinct().size == 3)
+    }
+
+    @Test
+    fun `should not identify values spilling into each other as the same constitution`() {
+        // when
+        val one = constitutionId("Be honest", "claude", reason = "fable")
+        val other = constitutionId("Be honest", "claudefable")
+
+        // then
+        assert(one != other)
+    }
+
+    @Test
+    fun `should give a kept constitution its id whatever id it carried`() = runTest {
+        // given
+        val told = newConstitution("Be honest", "claude-fable-5-2", created = Instant.fromEpochSeconds(1))
+        val stores = listOf(InMemoryConstitutionStore(), FileConstitutionStore(createTempDirectory("constitutions")))
+
+        // when
+        val kept = stores.flatMap { listOf(it.keep(told), it.keep(told.copy(text = "Be bold", id = original.id))) }
+
+        // then
+        assert(kept.map { it.id } == kept.map(::constitutionId))
+        assert(stores.all { it.load(original.id) == original && it.constitutions().size == 2 })
+    }
+
+    @Test
+    fun `should tell the id of a constitution kept in a file before the constitutions carried their ids`() = runTest {
+        // given
+        val dir = createTempDirectory("constitutions")
+        dir.resolve("${original.id}.json").writeText(
+            """{"text":"Be honest","model":"claude-fable-5-2","created":"1970-01-01T00:00:01Z"}"""
+        )
+
+        // when
+        val store = FileConstitutionStore(dir)
+
+        // then
+        assert(store.load(original.id) == original && store.constitutions() == listOf(original))
+        assert(store.keep(original.copy(id = "carried")) == original)
+    }
 
     @Test
     fun `should keep the constitutions in files telling them to another store of the same directory`() = runTest {

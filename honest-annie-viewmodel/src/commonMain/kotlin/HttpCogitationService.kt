@@ -16,20 +16,22 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-package com.xemantic.annie
+package com.xemantic.annie.viewmodel
 
-import dev.whyoleg.cryptography.CryptographyProvider
-import dev.whyoleg.cryptography.algorithms.SHA256
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonPrimitive
+import com.xemantic.annie.Cogitation
+import io.ktor.client.HttpClient
+import io.ktor.client.call.body
+import io.ktor.client.request.get
 
-// The implementation of the id of a constitution declared in Agency.kt, kept out of the constitutions.
+/**
+ * The [CogitationService] of a server of recorded cogitations.
+ *
+ * @param client the client requesting the API of the server, configured by [annieApi].
+ */
+class HttpCogitationService(private val client: HttpClient) : CogitationService {
 
-// of an array of JSON, so that no value spills into another one, e.g. the text into the model
-actual val Constitution.id: String get() = sha256(
-    JsonArray(listOf(text, model, alters, reason).map(::JsonPrimitive)).toString().encodeToByteArray()
-).toHexString()
+    override suspend fun ids(): List<String> = client.get("cogitations").body()
 
-private val hasher = CryptographyProvider.Default.get(SHA256).hasher()
+    override suspend fun cogitation(id: String): Cogitation = client.get("cogitations/$id").body()
 
-internal fun sha256(content: ByteArray): ByteArray = hasher.hashBlocking(content)
+}

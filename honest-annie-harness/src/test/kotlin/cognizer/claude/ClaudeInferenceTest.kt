@@ -30,6 +30,7 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.xemantic.annie.Actant
 import com.xemantic.annie.Cogitation
 import com.xemantic.annie.Constitution
+import com.xemantic.annie.harness.host.newConstitution
 import com.xemantic.annie.Enunciation
 import com.xemantic.annie.Inference
 import com.xemantic.annie.Edit
@@ -40,7 +41,7 @@ import com.sun.net.httpserver.HttpServer
 import com.xemantic.annie.harness.cognizer.Effort
 import com.xemantic.annie.harness.cognizer.Exchanges
 import com.xemantic.annie.harness.cognizer.InMemoryMonologueStore
-import com.xemantic.annie.harness.cognizer.IntentTool
+import com.xemantic.annie.harness.cognizer.EnactTool
 import com.xemantic.annie.harness.cognizer.MonologueTrace
 import com.xemantic.annie.harness.cognizer.MonologueVisibility
 import com.xemantic.annie.harness.cognizer.minimalPdf
@@ -69,7 +70,7 @@ class ClaudeInferenceTest {
     private fun json(text: String): JsonNode = jsonMapper().readTree(text)
 
     private fun cogitation(vararg enunciations: Enunciation) = Cogitation(
-        constitution = Constitution("constitution", "test-model"),
+        constitution = newConstitution("constitution", "test-model"),
         enunciations = listOf(Enunciation(
             actant = Actant(type = Actant.Type.HUMAN, name = "user"),
             initiated = initiated,
@@ -94,8 +95,8 @@ class ClaudeInferenceTest {
     private fun ClaudeInference.body(cogitation: Cogitation): JsonNode =
         json(jsonMapper().writeValueAsString(request(cogitation)._body()))
 
-    /** The properties of the input of the tool of intents, see IntentToolTest. */
-    private val intentProperties = jsonMapper().writeValueAsString(IntentTool.properties)
+    /** The properties of the input of the tool of intents, see EnactToolTest. */
+    private val intentProperties = jsonMapper().writeValueAsString(EnactTool.properties)
 
     @Test
     fun `should request adaptive thinking with effort, cached constitution and the tool executing intents`() {
@@ -120,7 +121,7 @@ class ClaudeInferenceTest {
         assert(body["tool_choice"] == json("""{"type": "auto", "disable_parallel_tool_use": true}"""))
         // a call cannot be forced on the latest models, but its arguments always fit the schema
         assert(body["tools"] == json("""
-            [{"name": "enact", "description": ${jsonMapper().writeValueAsString(IntentTool.DESCRIPTION)},
+            [{"name": "enact", "description": ${jsonMapper().writeValueAsString(EnactTool.DESCRIPTION)},
               "input_schema": {"type": "object", "properties": $intentProperties, "additionalProperties": false},
               "strict": true}]
         """))
@@ -151,7 +152,7 @@ class ClaudeInferenceTest {
         // given
         val inference = ClaudeInference(contents = testContents, client = client, model = "claude-opus-5-5")
         val cogitation = Cogitation(
-            constitution = Constitution("constitution", "test-model"),
+            constitution = newConstitution("constitution", "test-model"),
             enunciations = listOf(Enunciation(
                 actant = Actant.SELF,
                 initiated = initiated,
@@ -228,7 +229,7 @@ class ClaudeInferenceTest {
         val inference = ClaudeInference(contents = testContents, client = client, model = "claude-opus-5-5")
 
         // when
-        val body = inference.body(cogitation().copy(constitution = Constitution("", "test-model")))
+        val body = inference.body(cogitation().copy(constitution = newConstitution("", "test-model")))
 
         // then
         assert(body["system"] == null)

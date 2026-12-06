@@ -153,7 +153,7 @@ fun main(args: Array<String>) {
                 cognizer.limited(inferenceTimeLimit), recordingDir = cogitationsDir, tokenBudget = tokenBudget, timeLimit = timeLimit, parallelism = parallelism,
                 computers = computers, contents = contents, constitutions = FileConstitutionStore(constitutionsDir)
             ).cognize(Cogitation(
-                constitution = Constitution(constitution(model, constitutionFile), model),
+                constitution = newConstitution(constitution(model, constitutionFile), model),
                 computer = Computer(type = computerTypes.first()),
                 skills = skills,
                 enunciations = listOf(Enunciation(

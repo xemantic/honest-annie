@@ -36,6 +36,7 @@ import kotlin.io.encoding.Base64
  * While executing an intent, the executor recalls its cogitation from the harness, only when the intent asks for it,
  * see [ExecutorResponse.Recall], as the cogitations stay with the harness, e.g. apart from an isolated computer,
  * and so does the content of their texts and data, loaded only when the intent reads it, see [ExecutorResponse.Load],
+ * and the constitutions, altered by the harness when the intent asks for it, see [ExecutorResponse.AlterConstitution],
  * while the content of the texts and data the intent creates is sent along its result, see [ExecutorResponse.Executed.contents].
  *
  * Each message is a line of JSON, see [encodeMessage], so that a single channel carries the requests of many sessions,
@@ -82,6 +83,17 @@ sealed interface ExecutorRequest {
         val constitutions: List<Constitution>
     ) : ExecutorRequest
 
+    /**
+     * The [constitution] altered as the [ExecutorResponse.AlterConstitution] of the [alteration] id asks for,
+     * or the [refusal] of the harness, telling why, exactly one of them.
+     */
+    @Serializable
+    data class AlteredConstitution(
+        val alteration: String,
+        val constitution: Constitution? = null,
+        val refusal: String? = null
+    ) : ExecutorRequest
+
     /** The [content] the [ExecutorResponse.Load] of the [load] id asks for, `null` when the harness keeps none of its ref. */
     @Serializable
     data class Loaded(
@@ -122,19 +134,22 @@ interface IntentContext {
     suspend fun ancestorCogitations(): List<Cogitation>
     /** See [Metacognition.constitutions]. */
     suspend fun constitutions(model: String?): List<Constitution>
+    /** See [ConstitutionAlterer.alter]. */
+    suspend fun alterConstitution(text: String, reason: String, model: String): Constitution
     /** The content of the [ref], see [Phenomenon.Text.ref], `null` when the harness keeps none. */
     suspend fun content(ref: String): ByteArray?
 }
 
 /**
  * The [IntentContext] of cogitations at hand, of the [contents] of their phenomena, and of the [constitutions] kept,
- * e.g. of a REPL in the process of the harness itself.
+ * e.g. of a REPL in the process of the harness itself, altering constitutions by the [alterer], or failing without one.
  */
 fun IntentContext(
     cogitation: Cogitation,
     ancestorCogitations: List<Cogitation>,
     contents: Contents,
-    constitutions: List<Constitution> = listOf(cogitation.constitution)
+    constitutions: List<Constitution> = listOf(cogitation.constitution),
+    alterer: ConstitutionAlterer? = null
 ): IntentContext = object : IntentContext {
     override val skills: List<String> = cogitation.skills
     override val usedSkills: Set<String> = cogitation.usedSkills.toSet()
@@ -144,6 +159,8 @@ fun IntentContext(
     override suspend fun ancestorCogitations(): List<Cogitation> = ancestorCogitations
     override suspend fun constitutions(model: String?): List<Constitution> =
         constitutions.filter { model == null || it.model == model }
+    override suspend fun alterConstitution(text: String, reason: String, model: String): Constitution =
+        checkNotNull(alterer) { "No host alters constitutions for the intent" }.alter(text, reason, model)
     override suspend fun content(ref: String): ByteArray? = contents.content(ref)
 }
 
@@ -173,6 +190,19 @@ sealed interface ExecutorResponse {
         override val id: String,
         val recall: String,
         val model: String? = null
+    ) : ExecutorResponse
+
+    /**
+     * Alters the constitution of the cogitation of the intent, see [IntentContext.alterConstitution],
+     * answered by [ExecutorRequest.AlteredConstitution] of the same [alteration] id, the intent still executing.
+     */
+    @Serializable
+    data class AlterConstitution(
+        override val id: String,
+        val alteration: String,
+        val text: String,
+        val reason: String,
+        val model: String
     ) : ExecutorResponse
 
     /**
@@ -234,20 +264,20 @@ private object Base64Serializer : KSerializer<ByteArray> {
 
 /** The line of this request, ending with a line feed, see [MESSAGE_SEPARATOR]. */
 fun ExecutorRequest.encodeMessage(): String =
-    "$MESSAGE_SEPARATOR${protocolJson.encodeToString(ExecutorRequest.serializer(), this)}\n"
+    "$MESSAGE_SEPARATOR${protocolJson.encodeToString(this)}\n"
 
 /** The line of this response, ending with a line feed, see [MESSAGE_SEPARATOR]. */
 fun ExecutorResponse.encodeMessage(): String =
-    "$MESSAGE_SEPARATOR${protocolJson.encodeToString(ExecutorResponse.serializer(), this)}\n"
+    "$MESSAGE_SEPARATOR${protocolJson.encodeToString(this)}\n"
 
 /** The request of this [line], or `null` when it carries no message, see [MESSAGE_SEPARATOR]. */
 fun decodeRequest(line: String): ExecutorRequest? = line.message()?.let {
-    protocolJson.decodeFromString(ExecutorRequest.serializer(), it)
+    protocolJson.decodeFromString<ExecutorRequest>(it)
 }
 
 /** The response of this [line], or `null` when it carries no message, see [MESSAGE_SEPARATOR]. */
 fun decodeResponse(line: String): ExecutorResponse? = line.message()?.let {
-    protocolJson.decodeFromString(ExecutorResponse.serializer(), it)
+    protocolJson.decodeFromString<ExecutorResponse>(it)
 }
 
 /** The message following the last separator of this line, as something else might precede it on the same line. */
@@ -276,7 +306,7 @@ fun invocation(
     id = randomId(),
     name = name,
     prompt = prompt,
-    constitution = constitution.takeUnless { current != null && it.id == current.id },
+    constitution = constitution.takeUnless { it == current },
     computer = computer?.let { Computer(type = it) },
     repl = when {
         repl != currentRepl -> repl

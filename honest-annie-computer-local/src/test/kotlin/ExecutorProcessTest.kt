@@ -21,7 +21,6 @@ package com.xemantic.annie.computer.local
 import com.xemantic.annie.Actant
 import com.xemantic.annie.Cogitation
 import com.xemantic.annie.Constitution
-import com.xemantic.annie.id
 import com.xemantic.annie.Edit
 import com.xemantic.annie.Enunciation
 import com.xemantic.annie.InMemoryContents
@@ -63,14 +62,14 @@ class ExecutorProcessTest {
     private val image = contents.data(byteArrayOf(4, 2, 0), "image/png")
 
     private val cogitation = Cogitation(
-        constitution = Constitution("Be honest", "test-model"),
+        constitution = Constitution("kept", "Be honest", "test-model"),
         enunciations = listOf(Enunciation(actant = Actant.SELF, phenomena = listOf(image))),
         depth = 1,
         skills = listOf("http", "metacognition", "python"),
         usedSkills = listOf("metacognition", "python")
     )
 
-    private val context = IntentContext(cogitation, ancestorCogitations = emptyList(), contents = contents)
+    private val context = IntentContext(cogitation, ancestorCogitations = emptyList(), contents = contents, alterer = ::altered)
 
     private suspend fun Repl.execute(script: String): ExecutedIntent = execute(Phenomenon.Intent(script = script), context)
 
@@ -121,6 +120,8 @@ class ExecutorProcessTest {
             override val constitution = cogitation.constitution
             override val repl = cogitation.repl
             override suspend fun constitutions(model: String?) = listOf(cogitation.constitution).also { recalled += "constitutions" }
+            override suspend fun alterConstitution(text: String, reason: String, model: String) =
+                altered(text, reason, model).also { recalled += "alteration" }
             override suspend fun cogitation() = cogitation.also { recalled += "cogitation" }
             override suspend fun ancestorCogitations() = listOf(cogitation.copy(depth = 0)).also { recalled += "ancestors" }
             override suspend fun content(ref: String) = contents.content(ref).also { recalled += "content" }
@@ -185,18 +186,35 @@ class ExecutorProcessTest {
             agency.perceive("first")
             agency.perceive(byteArrayOf(4, 2), "image/png")
             agency.impede("stuck")
-            agency.invoke("Count", "Count", agency.constitution.altered("Be brief", "Briefer counting"))
+            agency.invoke("Count", "Count", agency.alterConstitution("Be brief", "Briefer counting"))
             """.trimIndent())
 
         // then
         val invocation = executed.invoked.single()
-        assert(invocation.prompt == "Count" && invocation.constitution?.id == cogitation.constitution.altered("Be brief", "Briefer counting").id)
+        assert(invocation.prompt == "Count" && invocation.constitution == altered("Be brief", "Briefer counting", "test-model"))
         assert(executed.result.isEmpty())
         assert(executed.output == listOf(
             text("first"),
             data(byteArrayOf(4, 2), "image/png"),
             Phenomenon.Impediment("stuck")
         ))
+    }
+
+    @Test
+    fun `should tell the intent the refusal of the host to alter a constitution so that it goes on`() = test {
+        // given
+        val refusing = IntentContext(cogitation, ancestorCogitations = emptyList(), contents = contents) { _, reason, _ ->
+            throw IllegalArgumentException("Not to be altered for: $reason")
+        }
+
+        // when
+        val executed = executor.repl().execute(
+            Phenomenon.Intent(script = "runCatching { agency.alterConstitution(\"Be brief\", \"Briefer counting\") }.exceptionOrNull().toString()"),
+            refusing
+        )
+
+        // then
+        assert(executed.text(executed.output.last()) == "java.lang.IllegalArgumentException: Not to be altered for: Briefer counting")
     }
 
     @Test

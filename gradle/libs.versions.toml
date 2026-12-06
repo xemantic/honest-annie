@@ -13,6 +13,8 @@ openai = "4.101.0"
 kotlinLogging = "8.0.7"
 logback = "1.6.6"
 xemanticKotlinIntrospection = "0.1.0"
+xemanticKotlinJs = "0.6.0"
+markanywhere = "0.6.2"
 xemanticKotlinScript = "0.3.0"
 xemanticKotlinScriptPython = "0.2.1"
 jep = "4.3.2"
@@ -22,6 +24,7 @@ xemanticAiMoney = "0.2"
 xemanticAiToolSchema = "1.2.0"
 asm = "9.10.1"
 # plugins
+mokkery = "3.7.0"
 versionCatalogUpdatePlugin = "1.1.2"
 xemanticConventionsPlugin = "0.7.1"
 
@@ -32,14 +35,23 @@ kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serializa
 cryptography-core = { module = "dev.whyoleg.cryptography:cryptography-core", version.ref = "cryptography" }
 cryptography-provider-optimal = { module = "dev.whyoleg.cryptography:cryptography-provider-optimal", version.ref = "cryptography" }
 ktor-client-core = { module = "io.ktor:ktor-client-core", version.ref = "ktor" }
+ktor-client-js = { module = "io.ktor:ktor-client-js", version.ref = "ktor" }
 ktor-client-cio = { module = "io.ktor:ktor-client-cio", version.ref = "ktor" }
+ktor-client-mock = { module = "io.ktor:ktor-client-mock", version.ref = "ktor" }
 ktor-client-content-negotiation = { module = "io.ktor:ktor-client-content-negotiation", version.ref = "ktor" }
 ktor-serialization-kotlinx-json = { module = "io.ktor:ktor-serialization-kotlinx-json", version.ref = "ktor" }
+ktor-server-core = { module = "io.ktor:ktor-server-core", version.ref = "ktor" }
+ktor-server-cio = { module = "io.ktor:ktor-server-cio", version.ref = "ktor" }
+ktor-server-content-negotiation = { module = "io.ktor:ktor-server-content-negotiation", version.ref = "ktor" }
+ktor-server-test-host = { module = "io.ktor:ktor-server-test-host", version.ref = "ktor" }
 anthropic-java = { module = "com.anthropic:anthropic-java", version.ref = "anthropic" }
 openai-java = { module = "com.openai:openai-java", version.ref = "openai" }
 kotlin-logging = { module = "io.github.oshai:kotlin-logging-jvm", version.ref = "kotlinLogging" }
 logback-classic = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
 xemantic-kotlin-introspection = { module = "com.xemantic.kotlin:xemantic-kotlin-introspection", version.ref = "xemanticKotlinIntrospection" }
+xemantic-kotlin-js = { module = "com.xemantic.kotlin:xemantic-kotlin-js", version.ref = "xemanticKotlinJs" }
+markanywhere-parse = { module = "com.xemantic.markanywhere:markanywhere-parse", version.ref = "markanywhere" }
+markanywhere-js = { module = "com.xemantic.markanywhere:markanywhere-js", version.ref = "markanywhere" }
 xemantic-kotlin-script = { module = "com.xemantic.kotlin:xemantic-kotlin-script-core", version.ref = "xemanticKotlinScript" }
 xemantic-kotlin-script-python = { module = "com.xemantic.kotlin:xemantic-kotlin-script-python", version.ref = "xemanticKotlinScriptPython" }
 xemantic-ai-file-magic = { module = "com.xemantic.ai:xemantic-ai-file-magic", version.ref = "xemanticAiFileMagic" }
@@ -55,5 +67,6 @@ xemantic-kotlin-test = { module = "com.xemantic.kotlin:xemantic-kotlin-test", ve
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
 kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
+mokkery = { id = "dev.mokkery", version.ref = "mokkery" }
 version-catalog-update = { id = "nl.littlerobots.version-catalog-update", version.ref = "versionCatalogUpdatePlugin" }
 xemantic-conventions = { id = "com.xemantic.gradle.xemantic-conventions", version.ref = "xemanticConventionsPlugin" }

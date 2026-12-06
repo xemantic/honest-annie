@@ -28,6 +28,7 @@ import com.xemantic.annie.harness.text
 import com.xemantic.annie.Actant
 import com.xemantic.annie.Cogitation
 import com.xemantic.annie.Constitution
+import com.xemantic.annie.harness.host.newConstitution
 import com.xemantic.annie.Enunciation
 import com.xemantic.annie.Inference
 import com.xemantic.annie.Phenomenon
@@ -48,7 +49,7 @@ class TurnsTest {
         // given
         val intent = Phenomenon.Intent(script = "6 * 7", id = "call_1")
         val cogitation = Cogitation(
-            constitution = Constitution("", "test-model"),
+            constitution = newConstitution("", "test-model"),
             enunciations = listOf(
                 Enunciation(actant = Actant.SELF, initiated = initiated, phenomena = listOf(text("judge"))),
                 Enunciation(actant = Actant.SELF, initiated = initiated, phenomena = listOf(intent)),
@@ -89,7 +90,7 @@ class TurnsTest {
     fun `should perceive document of skill tagged by its name`() {
         // given
         val cogitation = Cogitation(
-            constitution = Constitution("", "test-model"),
+            constitution = newConstitution("", "test-model"),
             enunciations = listOf(Enunciation(
                 actant = Actant.SELF,
                 initiated = initiated,
@@ -119,7 +120,7 @@ class TurnsTest {
     fun `should perceive documents of skills leading the task apart before its heading as a shared prefix`() {
         // given
         val cogitation = Cogitation(
-            constitution = Constitution("", "test-model"),
+            constitution = newConstitution("", "test-model"),
             enunciations = listOf(Enunciation(
                 actant = Actant.SELF,
                 initiated = initiated,
@@ -149,7 +150,7 @@ class TurnsTest {
         val inference = Inference(model = "m", provider = "p", tokens = emptyMap())
         val impediment = Phenomenon.Impediment("Your call carried no script")
         val cogitation = Cogitation(
-            constitution = Constitution("", "test-model"),
+            constitution = newConstitution("", "test-model"),
             enunciations = listOf(
                 Enunciation(actant = Actant.SELF, initiated = initiated, phenomena = listOf(text("task"))),
                 Enunciation(
@@ -184,7 +185,7 @@ class TurnsTest {
         // given
         val intent = Phenomenon.Intent(script = "agency.invoke(\"judge\", \"judge\")", id = "call_1")
         val cogitation = Cogitation(
-            constitution = Constitution("", "test-model"),
+            constitution = newConstitution("", "test-model"),
             enunciations = listOf(
                 Enunciation(actant = Actant.SELF, initiated = initiated, phenomena = listOf(text("task"))),
                 Enunciation(actant = Actant.SELF, initiated = initiated, phenomena = listOf(intent)),
@@ -238,7 +239,7 @@ class TurnsTest {
         // given
         val intent = Phenomenon.Intent(script = "agency.invoke(\"judge\", \"judge\")", id = "call_1")
         val cogitation = Cogitation(
-            constitution = Constitution("", "test-model"),
+            constitution = newConstitution("", "test-model"),
             enunciations = listOf(
                 Enunciation(actant = Actant.SELF, initiated = initiated, phenomena = listOf(text("task"))),
                 Enunciation(actant = Actant.SELF, initiated = initiated, phenomena = listOf(intent)),
@@ -286,7 +287,7 @@ class TurnsTest {
         val reading = Phenomenon.Intent(script = "agency.readText(\"judge/judgments\")", id = "call_2")
         val judgments = text("1: NUM", "text/plain").copy(perceived = false, name = "judgments")
         val invoked = Cogitation(
-            constitution = Constitution("", "test-model"),
+            constitution = newConstitution("", "test-model"),
             enunciations = listOf(
                 Enunciation(actant = Actant.SELF, initiated = initiated, phenomena = listOf(text("task"))),
                 Enunciation(actant = Actant.SELF, initiated = initiated, phenomena = listOf(invoking)),
@@ -321,7 +322,7 @@ class TurnsTest {
         val intent = Phenomenon.Intent(script = "render()", id = "call_1")
         val image = data(redPixelPng, "image/png")
         val cogitation = Cogitation(
-            constitution = Constitution("", "test-model"),
+            constitution = newConstitution("", "test-model"),
             enunciations = listOf(
                 Enunciation(actant = Actant.SELF, initiated = initiated, phenomena = listOf(text("draw"))),
                 Enunciation(actant = Actant.SELF, initiated = initiated, phenomena = listOf(intent)),
@@ -349,7 +350,7 @@ class TurnsTest {
         // given
         val intent = Phenomenon.Intent(script = "6 * 7", id = "call_1")
         val cogitation = Cogitation(
-            constitution = Constitution("", "test-model"),
+            constitution = newConstitution("", "test-model"),
             enunciations = listOf(
                 Enunciation(actant = Actant.SELF, initiated = initiated, phenomena = listOf(text("task"))),
                 Enunciation(actant = Actant.SELF, initiated = initiated, phenomena = listOf(intent)),
@@ -382,7 +383,7 @@ class TurnsTest {
         // given
         val image = data(redPixelPng, "image/png")
         val cogitation = Cogitation(
-            constitution = Constitution("", "test-model"),
+            constitution = newConstitution("", "test-model"),
             enunciations = listOf(
                 Enunciation(
                     actant = Actant(type = Actant.Type.HUMAN, name = "user"),
@@ -428,7 +429,7 @@ class TurnsTest {
         // given
         val image = data(redPixelPng, "application/octet-stream")
         val cogitation = Cogitation(
-            constitution = Constitution("", "test-model"),
+            constitution = newConstitution("", "test-model"),
             enunciations = listOf(
                 Enunciation(
                     actant = Actant(type = Actant.Type.COMPUTER, name = "user's computer"),
@@ -450,7 +451,7 @@ class TurnsTest {
         // given
         val document = data(minimalPdf, "application/pdf")
         val cogitation = Cogitation(
-            constitution = Constitution("", "test-model"),
+            constitution = newConstitution("", "test-model"),
             enunciations = listOf(
                 Enunciation(
                     actant = Actant(type = Actant.Type.COMPUTER, name = "user's computer"),
@@ -479,7 +480,7 @@ class TurnsTest {
     fun `should perceive PDF document larger than any API accepts only as markup`() {
         // given
         val cogitation = Cogitation(
-            constitution = Constitution("", "test-model"),
+            constitution = newConstitution("", "test-model"),
             enunciations = listOf(
                 Enunciation(
                     actant = Actant(type = Actant.Type.COMPUTER, name = "user's computer"),
@@ -501,7 +502,7 @@ class TurnsTest {
         // given
         val jpegHeader = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte())
         val cogitation = Cogitation(
-            constitution = Constitution("", "test-model"),
+            constitution = newConstitution("", "test-model"),
             enunciations = listOf(
                 Enunciation(
                     actant = Actant(type = Actant.Type.COMPUTER, name = "user's computer"),
@@ -524,7 +525,7 @@ class TurnsTest {
         val inference = Inference(model = "scripted", provider = "test")
         val intent = Phenomenon.Intent(script = "6 * 7", id = "call_1")
         val cogitation = Cogitation(
-            constitution = Constitution("", "test-model"),
+            constitution = newConstitution("", "test-model"),
             enunciations = listOf(
                 Enunciation(actant = Actant.SELF, initiated = initiated, phenomena = listOf(text("compute"))),
                 Enunciation(
@@ -560,7 +561,7 @@ class TurnsTest {
         // given
         val intent = Phenomenon.Intent(script = "agency.perceive(\"42\")", id = "call_1")
         val cogitation = Cogitation(
-            constitution = Constitution("", "test-model"),
+            constitution = newConstitution("", "test-model"),
             enunciations = listOf(
                 Enunciation(actant = Actant.SELF, initiated = initiated, phenomena = listOf(text("compute"))),
                 Enunciation(actant = Actant.SELF, initiated = initiated, phenomena = listOf(intent)),
@@ -586,7 +587,7 @@ class TurnsTest {
         // 3,001 lines of 9 characters and a line break, the cut falling within the line 3,001
         val long = (1..3_001).joinToString("\n") { "line %04d".format(it) }
         val cogitation = Cogitation(
-            constitution = Constitution("", "test-model"),
+            constitution = newConstitution("", "test-model"),
             enunciations = listOf(
                 Enunciation(actant = Actant.SELF, initiated = initiated, phenomena = listOf(text("task"))),
                 Enunciation(actant = Actant.SELF, initiated = initiated, phenomena = listOf(intent)),
@@ -621,7 +622,7 @@ class TurnsTest {
         // 3,001 lines of 9 characters and a line break, the cut falling within the line 3,001
         val long = (1..3_001).joinToString("\n") { "line %04d".format(it) }
         val cogitation = Cogitation(
-            constitution = Constitution("", "test-model"),
+            constitution = newConstitution("", "test-model"),
             enunciations = listOf(
                 Enunciation(actant = Actant.SELF, initiated = initiated, phenomena = listOf(text("task"))),
                 Enunciation(actant = Actant.SELF, initiated = initiated, phenomena = listOf(intent)),
@@ -653,7 +654,7 @@ class TurnsTest {
         // the surrogate pair of the emoji taking the code units 29,999 and 30,000, the cut falling between them
         val long = "a".repeat(29_999) + "😁" + "b".repeat(10)
         val cogitation = Cogitation(
-            constitution = Constitution("", "test-model"),
+            constitution = newConstitution("", "test-model"),
             enunciations = listOf(
                 Enunciation(actant = Actant.SELF, initiated = initiated, phenomena = listOf(text("task"))),
                 Enunciation(actant = Actant.SELF, initiated = initiated, phenomena = listOf(intent)),
@@ -681,7 +682,7 @@ class TurnsTest {
         // given
         val task = "a".repeat(40_000)
         val cogitation = Cogitation(
-            constitution = Constitution("", "test-model"),
+            constitution = newConstitution("", "test-model"),
             enunciations = listOf(Enunciation(actant = Actant.SELF, initiated = initiated, phenomena = listOf(text(task))))
         )
 

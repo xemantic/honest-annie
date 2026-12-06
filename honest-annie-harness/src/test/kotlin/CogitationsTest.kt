@@ -21,6 +21,7 @@ package com.xemantic.annie.harness
 import com.xemantic.annie.Actant
 import com.xemantic.annie.Cogitation
 import com.xemantic.annie.Constitution
+import com.xemantic.annie.harness.host.newConstitution
 import com.xemantic.annie.Enunciation
 import com.xemantic.annie.Phenomenon
 import com.xemantic.kotlin.test.assert
@@ -29,7 +30,7 @@ import kotlin.test.Test
 class CogitationsTest {
 
     private fun cogitation(vararg enunciations: Enunciation) = Cogitation(
-        constitution = Constitution("", "test-model"),
+        constitution = newConstitution("", "test-model"),
         enunciations = listOf(Enunciation(actant = Actant.SELF, phenomena = listOf(text("task")))) + enunciations
     )
 

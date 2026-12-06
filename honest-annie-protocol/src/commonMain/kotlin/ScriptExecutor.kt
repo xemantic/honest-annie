@@ -42,8 +42,9 @@ interface ScriptExecutor : AutoCloseable {
         usedSkills: Set<String> = emptySet(),
         skills: List<String> = usedSkills.toList(),
         constitution: Constitution? = null,
-        repl: String? = null
-    ): ExecutedIntent = execute(Phenomenon.Intent(script = script), metacognition, usedSkills, skills, constitution, repl)
+        repl: String? = null,
+        alterer: ConstitutionAlterer? = null
+    ): ExecutedIntent = execute(Phenomenon.Intent(script = script), metacognition, usedSkills, skills, constitution, repl, alterer)
 
     /**
      * Executes the [intent] expressed in the [Metacognition.cogitation] of the [metacognition]:
@@ -54,6 +55,7 @@ interface ScriptExecutor : AutoCloseable {
      * what the script invokes, see [ExecutedIntent.invoked], what it perceives, retains and enunciates, see [ExecutedIntent.output],
      * and the skills it uses, see [ExecutedIntent.skills], some of the [skills] its cogitation can use, being part of neither its result,
      * the [constitution] and the [repl] of its cogitation provided as `agency.constitution` and `agency.repl`, failing when `null`,
+     * like `agency.alterConstitution`, the constitutions being altered by the [alterer],
      * and given what the [usedSkills] of its cogitation provide, e.g. the [metacognition] of the current step of the harness as `metacognition`,
      * declared to the session once a cogitation used them, and refused to the scripts of a cogitation which did not, e.g. sharing the session.
      * A Python script is executed by the Python of the intents, whether its cogitation uses the `python` skill or not,
@@ -80,14 +82,15 @@ interface ScriptExecutor : AutoCloseable {
         usedSkills: Set<String> = emptySet(),
         skills: List<String> = usedSkills.toList(),
         constitution: Constitution? = null,
-        repl: String? = null
+        repl: String? = null,
+        alterer: ConstitutionAlterer? = null
     ): ExecutedIntent {
         val edited: Pair<Phenomenon.Text, ByteArray>? = if (intent.edits.isEmpty()) null else try {
             textOf(applyEdits(intent.edits), "text/plain")
         } catch (e: Exception) {
             return ExecutedIntent(listOf(Phenomenon.Impediment("${e.message}\nNo file was changed, and the script was not executed.")))
         }
-        val executed = if (intent.script.isBlank()) ExecutedIntent(emptyList()) else executeScript(intent, metacognition, usedSkills, skills, constitution, repl)
+        val executed = if (intent.script.isBlank()) ExecutedIntent(emptyList()) else executeScript(intent, metacognition, usedSkills, skills, constitution, repl, alterer)
         return executed.copy(
             result = listOfNotNull(edited?.first) + executed.result,
             contents = listOfNotNull(edited).associate { (text, content) -> text.ref to content } + executed.contents
@@ -104,11 +107,25 @@ interface ScriptExecutor : AutoCloseable {
         usedSkills: Set<String>,
         skills: List<String>,
         constitution: Constitution?,
-        repl: String?
+        repl: String?,
+        alterer: ConstitutionAlterer?
     ): ExecutedIntent
 
     /** Releases the session of the intents, closing it again having no effect. */
     override fun close() {}
+}
+
+/**
+ * Alters the constitutions for the intents, see [Agency.alterConstitution]: the host, which keeps every constitution, and gives each one its id,
+ * so that an alteration is refused, or kept, where the constitutions are, never made by the executor of the intent.
+ */
+fun interface ConstitutionAlterer {
+    /**
+     * The constitution of the [text] meant for the [model], altering the one of the cogitation of the intent for the [reason], kept by the host,
+     * which knows the constitution altered, so that an intent alters no other one.
+     * @throws IllegalArgumentException when the host refuses the alteration, e.g. as it tells no reason, telling why.
+     */
+    suspend fun alter(text: String, reason: String, model: String): Constitution
 }
 
 /**
@@ -136,7 +153,7 @@ data class ExecutedIntent(
  *
  * @property name given by the invoking intent, telling its outcome among the others, see [Enunciation.invocation].
  * @property constitution of the invoked cogitation, `null` when it is the one of its invoker,
- * kept by the host when it is not yet, see [Metacognition.constitutions].
+ * one the host keeps, e.g. altered by [Agency.alterConstitution], or told by [Metacognition.constitutions].
  * @property computer the new computer started for the invoked cogitation, `null` when it runs on the computer of its invoker.
  * @property repl the name of the REPL the invoked cogitation runs in, `null` when it is the one of its invoker,
  * of its computer, `default` when a new one is started, unless another one is named.

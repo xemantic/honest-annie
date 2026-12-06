@@ -76,6 +76,7 @@ class ExecutorServer(
         val executions = ConcurrentHashMap<String, Job>()
         val recalls = ConcurrentHashMap<String, CompletableDeferred<List<Cogitation>>>()
         val constitutionRecalls = ConcurrentHashMap<String, CompletableDeferred<List<Constitution>>>()
+        val alterations = ConcurrentHashMap<String, CompletableDeferred<ExecutorRequest.AlteredConstitution>>()
         val loads = ConcurrentHashMap<String, CompletableDeferred<ByteArray?>>()
         val lock = Any()
         fun send(response: ExecutorResponse) {
@@ -107,6 +108,18 @@ class ExecutorServer(
                     recalled.await()
                 } finally {
                     constitutionRecalls.remove(recall)
+                }
+            },
+            alter = { text, reason, model ->
+                val alteration = randomId()
+                val altered = CompletableDeferred<ExecutorRequest.AlteredConstitution>()
+                alterations[alteration] = altered
+                try {
+                    send(ExecutorResponse.AlterConstitution(request.id, alteration, text, reason, model))
+                    val answer = altered.await()
+                    answer.constitution ?: throw IllegalArgumentException(answer.refusal ?: "The harness refused the alteration, telling no reason")
+                } finally {
+                    alterations.remove(alteration)
                 }
             },
             load = { ref ->
@@ -154,6 +167,7 @@ class ExecutorServer(
                     }
                     is ExecutorRequest.Recalled -> recalls[request.recall]?.complete(request.cogitations)
                     is ExecutorRequest.RecalledConstitutions -> constitutionRecalls[request.recall]?.complete(request.constitutions)
+                    is ExecutorRequest.AlteredConstitution -> alterations[request.alteration]?.complete(request)
                     is ExecutorRequest.Loaded -> loads[request.load]?.complete(request.content)
                     is ExecutorRequest.Cancel -> executions[request.id]?.cancel()
                     is ExecutorRequest.Close -> sessions.remove(request.session)?.executor?.close()
@@ -180,7 +194,7 @@ class ExecutorServer(
  * The [IntentContext] of an intent executed for a harness of another process, recalling the cogitations from it,
  * the cogitation of the intent only once, as it is the same for the whole intent, see [Metacognition.cogitation],
  * and loading the content of their phenomena from it, each time it is read, as the executor keeps none,
- * and so the constitutions it keeps.
+ * and so the constitutions it keeps, which it alters.
  */
 internal class RecallingContext(
     override val skills: List<String>,
@@ -189,6 +203,7 @@ internal class RecallingContext(
     override val repl: String?,
     private val recall: suspend (ancestors: Boolean) -> List<Cogitation>,
     private val recallConstitutions: suspend (model: String?) -> List<Constitution>,
+    private val alter: suspend (text: String, reason: String, model: String) -> Constitution,
     private val load: suspend (ref: String) -> ByteArray?
 ) : IntentContext {
 
@@ -204,6 +219,9 @@ internal class RecallingContext(
 
     override suspend fun constitutions(model: String?): List<Constitution> = recallConstitutions(model)
 
+    override suspend fun alterConstitution(text: String, reason: String, model: String): Constitution =
+        alter(text, reason, model)
+
     override suspend fun content(ref: String): ByteArray? = load(ref)
 
 }
@@ -214,7 +232,7 @@ internal class RecallingContext(
  * e.g. for a REPL of the process of the harness itself.
  */
 suspend fun ScriptExecutor.execute(intent: Phenomenon.Intent, context: IntentContext): ExecutedIntent =
-    execute(intent, ProtocolMetacognition(context), context.usedSkills, context.skills, context.constitution, context.repl)
+    execute(intent, ProtocolMetacognition(context), context.usedSkills, context.skills, context.constitution, context.repl, context::alterConstitution)
 
 /**
  * The metacognition of the harness of another process: what it tells of the cogitation is the [context] of the request,

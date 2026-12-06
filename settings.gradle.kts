@@ -11,5 +11,8 @@ include(
     "honest-annie-computer-local",
     "honest-annie-executor",
     "honest-annie-harness",
-    "honest-annie-evals"
+    "honest-annie-evals",
+    "honest-annie-server",
+    "honest-annie-viewmodel",
+    "honest-annie-web"
 )

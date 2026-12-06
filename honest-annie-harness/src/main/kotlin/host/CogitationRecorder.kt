@@ -22,7 +22,6 @@ import com.xemantic.annie.invoke
 import com.xemantic.annie.unaryPlus
 import com.xemantic.annie.Cogitation
 import com.xemantic.annie.Constitution
-import com.xemantic.annie.id
 import com.xemantic.annie.Contents
 import com.xemantic.annie.Edit
 import com.xemantic.annie.Enunciation
@@ -44,8 +43,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.builtins.MapSerializer
-import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 
 /**
@@ -176,8 +173,8 @@ class CogitationRecorder(
             if (total.inferences == 0) index else "$index\n${total.describe(invoked = total.inferences - own.inferences)}\n"
         )
         dir.resolve("inferences.json").writeText(inferencesJson(total))
-        cogitation?.let { dir.resolve("cogitation.json").writeText(Json.encodeToString(Cogitation.serializer(), it)) }
-        dir.resolve("contents.json").writeText(Json.encodeToString(MapSerializer(String.serializer(), String.serializer()), files))
+        cogitation?.let { dir.resolve("cogitation.json").writeText(Json.encodeToString(it)) }
+        dir.resolve("contents.json").writeText(Json.encodeToString<Map<String, String>>(files))
         invoker?.invoked(dir, total)
     }
 

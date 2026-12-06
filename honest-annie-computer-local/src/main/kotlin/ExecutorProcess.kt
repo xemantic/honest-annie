@@ -140,6 +140,17 @@ class ExecutorProcess(
                         }
                         is ExecutorResponse.RecallConstitutions ->
                             send(ExecutorRequest.RecalledConstitutions(response.recall, context.constitutions(response.model)))
+                        is ExecutorResponse.AlterConstitution -> send(
+                            try {
+                                ExecutorRequest.AlteredConstitution(
+                                    response.alteration,
+                                    constitution = context.alterConstitution(response.text, response.reason, response.model)
+                                )
+                            } catch (e: IllegalArgumentException) {
+                                // refused by the host, which the intent is told, going on
+                                ExecutorRequest.AlteredConstitution(response.alteration, refusal = e.message ?: "The host refused the alteration")
+                            }
+                        )
                         is ExecutorResponse.Load -> send(ExecutorRequest.Loaded(response.load, context.content(response.ref)))
                         else -> outcome = response
                     }
@@ -166,7 +177,7 @@ class ExecutorProcess(
         override suspend fun execute(intent: Phenomenon.Intent, context: IntentContext): ExecutedIntent =
             when (val response = request(ExecutorRequest.Execute(randomId(), id, intent, context.skills, context.usedSkills, context.constitution, context.repl), context)) {
                 is ExecutorResponse.Executed -> ExecutedIntent(response.result, response.output, response.invoked, response.contents, response.skills, response.rests)
-                is ExecutorResponse.Recall, is ExecutorResponse.RecallConstitutions, is ExecutorResponse.Load -> error("A recall or a load is answered by the request, never its outcome")
+                is ExecutorResponse.Recall, is ExecutorResponse.RecallConstitutions, is ExecutorResponse.AlterConstitution, is ExecutorResponse.Load -> error("A recall or a load is answered by the request, never its outcome")
                 is ExecutorResponse.Failed -> throw IllegalStateException(
                     "The executor failed to execute the intent:\n${response.reason}"
                 )

@@ -20,14 +20,13 @@ package com.xemantic.annie
 
 import com.xemantic.kotlin.test.assert
 import kotlin.test.Test
-import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 class ProtocolTest {
 
     private val cogitation = Cogitation(
-        constitution = Constitution("Be honest", "test-model"),
+        constitution = Constitution("kept", "Be honest", "test-model"),
         enunciations = listOf(Enunciation(
             actant = Actant.SELF,
             initiated = Instant.parse("2026-11-24T12:00:00Z"),
@@ -79,7 +78,7 @@ class ProtocolTest {
                 result = listOf(two),
                 output = listOf(image, Phenomenon.Impediment("stuck")),
                 invoked = listOf(
-                    Invocation(id = "invocation-1", name = "count", prompt = "Count", constitution = Constitution("Be brief", "test-model")),
+                    Invocation(id = "invocation-1", name = "count", prompt = "Count", constitution = Constitution("kept", "Be brief", "test-model")),
                     Invocation(id = "invocation-2", name = "train", prompt = "Train", computer = Computer(id = "computer-1", type = "gpu"), repl = "training")
                 ),
                 contents = mapOf(two.ref to twoContent, image.ref to imageContent),
