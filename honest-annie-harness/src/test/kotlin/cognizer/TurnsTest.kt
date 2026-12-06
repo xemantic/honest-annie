@@ -30,7 +30,6 @@ import com.xemantic.annie.Cogitation
 import com.xemantic.annie.Constitution
 import com.xemantic.annie.Enunciation
 import com.xemantic.annie.Inference
-import com.xemantic.annie.Perceiver
 import com.xemantic.annie.Phenomenon
 import com.xemantic.annie.skill
 import com.xemantic.kotlin.test.assert
@@ -181,7 +180,7 @@ class TurnsTest {
     }
 
     @Test
-    fun `should perceive output enunciated by intent, response to it, and outcomes of cogitations it invoked as result of its tool call`() {
+    fun `should perceive output of intent, response to it, and outcomes of cogitations it invoked as result of its tool call`() {
         // given
         val intent = Phenomenon.Intent(script = "agency.invoke(\"judge\", \"judge\")", id = "call_1")
         val cogitation = Cogitation(
@@ -251,8 +250,8 @@ class TurnsTest {
                     invocation = "judge",
                     phenomena = listOf(
                         text("3 judged").copy(name = "summary"),
-                        text("1: NUM\n2: LOC\n3: NUM", "text/plain").copy(perceivedBy = Perceiver.NONE, name = "judgments"),
-                        data(redPixelPng, "image/png").copy(perceivedBy = Perceiver.NONE, name = "pixel")
+                        text("1: NUM\n2: LOC\n3: NUM", "text/plain").copy(perceived = false, name = "judgments"),
+                        data(redPixelPng, "image/png").copy(perceived = false, name = "pixel")
                     )
                 )
             )
@@ -285,7 +284,7 @@ class TurnsTest {
         // given
         val invoking = Phenomenon.Intent(script = "agency.invoke(\"judge\", \"judge\")", id = "call_1")
         val reading = Phenomenon.Intent(script = "agency.readText(\"judge/judgments\")", id = "call_2")
-        val judgments = text("1: NUM", "text/plain").copy(perceivedBy = Perceiver.NONE, name = "judgments")
+        val judgments = text("1: NUM", "text/plain").copy(perceived = false, name = "judgments")
         val invoked = Cogitation(
             constitution = Constitution("", "test-model"),
             enunciations = listOf(
@@ -557,9 +556,9 @@ class TurnsTest {
     }
 
     @Test
-    fun `should perceive output enunciated by an intent in the result of its tool call, not as assistant text`() {
+    fun `should perceive what an intent perceived in the result of its tool call, not as assistant text`() {
         // given
-        val intent = Phenomenon.Intent(script = "agency.enunciate(\"42\")", id = "call_1")
+        val intent = Phenomenon.Intent(script = "agency.perceive(\"42\")", id = "call_1")
         val cogitation = Cogitation(
             constitution = Constitution("", "test-model"),
             enunciations = listOf(
@@ -574,7 +573,7 @@ class TurnsTest {
 
         // then
         assert(turns.size == 3)
-        assert((turns[1] as Turn.Assistant).parts == listOf("agency.enunciate(\"42\")"))
+        assert((turns[1] as Turn.Assistant).parts == listOf("agency.perceive(\"42\")"))
         val result = (turns[2] as Turn.User).parts.single() as Perceived.Result
         assert((result.parts.single() as Perceived.Text).text.endsWith("\n42\n</annie:text>\n</annie:enunciation>"))
     }
@@ -613,6 +612,38 @@ class TurnsTest {
                 "`metacognition.readText(metacognition.cogitation().enunciations[2].phenomena[1], 3001..3001)` in a Kotlin script, " +
                 "once you use the `metacognition` skill\n</annie:text>\n</annie:enunciation>"
         )))
+    }
+
+    @Test
+    fun `should tell to read the rest of a cut text of an outcome by the name it is also retained by`() {
+        // given
+        val intent = Phenomenon.Intent(script = "agency.invoke(\"judge\", \"judge\")", id = "call_1")
+        // 3,001 lines of 9 characters and a line break, the cut falling within the line 3,001
+        val long = (1..3_001).joinToString("\n") { "line %04d".format(it) }
+        val cogitation = Cogitation(
+            constitution = Constitution("", "test-model"),
+            enunciations = listOf(
+                Enunciation(actant = Actant.SELF, initiated = initiated, phenomena = listOf(text("task"))),
+                Enunciation(actant = Actant.SELF, initiated = initiated, phenomena = listOf(intent)),
+                // the outcome of a cogitation which enunciated what it retained too
+                Enunciation(
+                    actant = Actant.SELF,
+                    initiated = initiated,
+                    respondsTo = "invoked",
+                    invocation = "judge",
+                    phenomena = listOf(text(long, "text/plain").copy(perceived = false, name = "records"), text(long, "text/plain"))
+                )
+            )
+        )
+
+        // when
+        val turns = cogitation.toTurns(testContents, intent = { it.script }, monologue = { null }, text = { it })
+
+        // then
+        val result = (turns[2] as Turn.User).parts.single() as Perceived.Result
+        val perceived = (result.parts.single() as Perceived.Text).text
+        assert("\n… 9 more characters omitted, of 3001 lines, read by `agency.readText(\"judge/records\", 3001..3001)` in a Kotlin script\n</annie:text>" in perceived)
+        assert("metacognition" !in perceived)
     }
 
     @Test

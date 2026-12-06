@@ -29,7 +29,6 @@ import com.xemantic.annie.Constitution
 import com.xemantic.annie.Edit
 import com.xemantic.annie.Enunciation
 import com.xemantic.annie.Inference
-import com.xemantic.annie.Perceiver
 import com.xemantic.annie.Phenomenon
 import com.xemantic.annie.skill
 import com.xemantic.kotlin.test.assert
@@ -40,6 +39,7 @@ import kotlin.io.path.readText
 import kotlin.test.Test
 import kotlin.time.Instant
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 
 class CogitationRecorderTest {
 
@@ -87,7 +87,7 @@ class CogitationRecorderTest {
         // then
         val root = recordingDir.listDirectoryEntries().single()
         val files = root.listDirectoryEntries().map { it.name }.sorted() - setOf(
-            "cogitation.md", "constitution.md", "inferences.json"
+            "cogitation.md", "cogitation.json", "contents.json", "constitution.md", "inferences.json"
         )
         assert(files == listOf(
             "001-1-human-text.md",
@@ -97,6 +97,34 @@ class CogitationRecorderTest {
             "003-1-computer-text.md",
             "003-2-computer-text.md"
         ))
+    }
+
+    @Test
+    fun `should record the cogitation as JSON and the file holding the content of each ref`() = runTest {
+        // given
+        val recordingDir = createTempDirectory("cogitations")
+        val recorder = CogitationRecorder(recordingDir, testContents)
+        val question = text("question")
+        val records = text("1: NUM", "text/plain").copy(perceived = false, name = "records")
+        val cogitation = Cogitation(
+            constitution = Constitution("Be wise", "test-model"),
+            enunciations = listOf(
+                Enunciation(actant = Actant(type = Actant.Type.HUMAN, name = "user"), phenomena = listOf(question)),
+                Enunciation(actant = Actant.SELF, phenomena = listOf(intent))
+            )
+        )
+        val unfolded = cogitation + Enunciation(actant = Actant.SELF, phenomena = listOf(records))
+
+        // when
+        recorder.record(cogitation)
+        recorder.record(unfolded)
+
+        // then
+        val root = recordingDir.listDirectoryEntries().single()
+        assert(Json.decodeFromString(Cogitation.serializer(), root.resolve("cogitation.json").readText()) == unfolded)
+        val files = Json.decodeFromString<Map<String, String>>(root.resolve("contents.json").readText())
+        assert(files == mapOf(question.ref to "001-1-human-text.md", records.ref to "003-1-self-text.txt"))
+        assert(root.resolve(files.getValue(records.ref)).readText() == "1: NUM")
     }
 
     @Test
@@ -121,7 +149,7 @@ class CogitationRecorderTest {
         // then
         val root = recordingDir.listDirectoryEntries().single()
         val files = root.listDirectoryEntries().map { it.name }.sorted() - setOf(
-            "cogitation.md", "constitution.md", "inferences.json"
+            "cogitation.md", "cogitation.json", "contents.json", "constitution.md", "inferences.json"
         )
         assert(files == listOf("001-1-self-intent.kts", "001-2-self-intent.py", "001-3-self-intent.sh"))
         assert(root.resolve("001-2-self-intent.py").readText() == "print(42)")
@@ -145,7 +173,7 @@ class CogitationRecorderTest {
         // then
         val root = recordingDir.listDirectoryEntries().single()
         val files = root.listDirectoryEntries().map { it.name }.sorted() - setOf(
-            "cogitation.md", "constitution.md", "inferences.json"
+            "cogitation.md", "cogitation.json", "contents.json", "constitution.md", "inferences.json"
         )
         assert(files == listOf("001-1-self-skill.md", "001-2-self-text.md"))
         assert(root.resolve("001-1-self-skill.md").readText() == "# The python skill")
@@ -397,7 +425,7 @@ class CogitationRecorderTest {
         // then
         val root = recordingDir.listDirectoryEntries().single()
         val files = root.listDirectoryEntries().map { it.name }.sorted() - setOf(
-            "cogitation.md", "constitution.md", "inferences.json"
+            "cogitation.md", "cogitation.json", "contents.json", "constitution.md", "inferences.json"
         )
         assert(files == listOf(
             "001-1-human-text.md",
@@ -482,8 +510,8 @@ class CogitationRecorderTest {
             enunciations = listOf(
                 Enunciation(actant = Actant.SELF, phenomena = listOf(
                     text("judged"),
-                    text("1: NUM", "text/plain").copy(perceivedBy = Perceiver.NONE),
-                    data(byteArrayOf(4, 2), "application/octet-stream").copy(perceivedBy = Perceiver.NONE)
+                    text("1: NUM", "text/plain").copy(perceived = false),
+                    data(byteArrayOf(4, 2), "application/octet-stream").copy(perceived = false)
                 ))
             )
         )
@@ -494,6 +522,52 @@ class CogitationRecorderTest {
         // then
         val index = recordingDir.listDirectoryEntries().single().resolve("cogitation.md").readText()
         assert("[text](001-1-self-text.md) [text-2](001-2-self-text.txt) not perceived [data](001-3-self-data.bin) not perceived |" in index)
+    }
+
+    @Test
+    fun `should record requests and responses of inferences in a subfolder of the cogitation`() = runTest {
+        // given
+        val recordingDir = createTempDirectory("cogitations")
+        val recorder = CogitationRecorder(recordingDir, testContents)
+        val question = Enunciation(
+            actant = Actant(type = Actant.Type.HUMAN, name = "user"),
+            initiated = Instant.parse("2026-10-23T13:14:39Z"),
+            phenomena = listOf(text("question"))
+        )
+        val asked = Cogitation(constitution = Constitution("", "test-model"), enunciations = listOf(question))
+        recorder.record(asked)
+
+        // when
+        val failing = recorder.request("""{"model": "claude-opus-5-5", "max_tokens": 1}""")
+        // never answered, so no response of it is recorded
+        recorder.request("""{"model": "claude-opus-5-5", "max_tokens": 2}""")
+        val answered = recorder.request("""{"model": "claude-opus-5-5", "max_tokens": 3}""")
+        // out of order
+        answered("""{ "id":"msg_1" }""")
+        failing("""{"type": "error"}""")
+        recorder.record(asked + inferred(mapOf("input" to 3L, "output" to 2L)))
+        recorder.request("""{"model": "claude-opus-5-5", "max_tokens": 4}""")
+
+        // then
+        val root = recordingDir.listDirectoryEntries().single()
+        val files = root.listDirectoryEntries().map { it.name }.sorted() - setOf(
+            "cogitation.md", "cogitation.json", "contents.json", "constitution.md", "inferences.json"
+        )
+        assert(files == listOf("001-1-human-text.md", "002-1-self-intent.kts", "exchanges"))
+        val exchanges = root.resolve("exchanges")
+        assert(exchanges.listDirectoryEntries().map { it.name }.sorted() == listOf(
+            "002-request-2.json",
+            "002-request-3.json",
+            "002-request.json",
+            "002-response-3.json",
+            "002-response.json",
+            "003-request.json"
+        ))
+        assert(exchanges.resolve("002-request.json").readText() == """{"model": "claude-opus-5-5", "max_tokens": 1}""")
+        assert(exchanges.resolve("002-response.json").readText() == """{"type": "error"}""")
+        assert(exchanges.resolve("002-request-3.json").readText() == """{"model": "claude-opus-5-5", "max_tokens": 3}""")
+        assert(exchanges.resolve("002-response-3.json").readText() == """{ "id":"msg_1" }""")
+        assert(exchanges.resolve("003-request.json").readText() == """{"model": "claude-opus-5-5", "max_tokens": 4}""")
     }
 
 }

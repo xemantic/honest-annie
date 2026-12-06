@@ -10,5 +10,6 @@ include(
     "honest-annie-computer",
     "honest-annie-computer-local",
     "honest-annie-executor",
-    "honest-annie-harness"
+    "honest-annie-harness",
+    "honest-annie-evals"
 )

@@ -60,7 +60,7 @@ import com.xemantic.annie.harness.cognizer.Cognized
 import com.xemantic.annie.harness.cognizer.Cognizer
 import com.xemantic.annie.harness.cognizer.Effort
 import com.xemantic.annie.harness.cognizer.InMemoryMonologueStore
-import com.xemantic.annie.harness.cognizer.IntentTool
+import com.xemantic.annie.harness.cognizer.EnactTool
 import com.xemantic.annie.harness.cognizer.MonologueStore
 import com.xemantic.annie.harness.cognizer.MonologueTrace
 import com.xemantic.annie.harness.cognizer.MonologueVisibility
@@ -81,7 +81,7 @@ private val logger = KotlinLogging.logger {}
  * and is replayed only to the [modelId] which produced it, nothing is stored server-side.
  * Through Chat Completions, the monologue of the model, e.g. `reasoning_content` of vLLM, is returned
  * as a [Monologue], but never replayed, as there is nothing to verify it with.
- * The model expresses its intent by calling the only tool offered, see [IntentTool], one call at a time,
+ * The model expresses its intent by calling the only tool offered, see [EnactTool], one call at a time,
  * the text it writes being a [Phenomenon.Text], replayed to any model: its answer when it calls no tool.
  *
  * @param model the model id as known to the endpoint.
@@ -123,8 +123,8 @@ class OpenAIInference(
             .apply { effort?.let { reasoningEffort(it.openAIEffort) } }
             .addTool(ChatCompletionFunctionTool.builder()
                 .function(FunctionDefinition.builder()
-                    .name(IntentTool.NAME)
-                    .description(IntentTool.DESCRIPTION)
+                    .name(EnactTool.NAME)
+                    .description(EnactTool.DESCRIPTION)
                     .parameters(intentParameters)
                     .build())
                 .build())
@@ -161,7 +161,7 @@ class OpenAIInference(
                                         addToolCall(ChatCompletionMessageFunctionToolCall.builder()
                                             .id(intent.id)
                                             .function(ChatCompletionMessageFunctionToolCall.Function.builder()
-                                                .name(IntentTool.NAME)
+                                                .name(EnactTool.NAME)
                                                 .arguments(intent.arguments)
                                                 .build())
                                             .build())
@@ -177,8 +177,8 @@ class OpenAIInference(
         .model(model)
         .maxOutputTokens(maxTokens)
         .addTool(FunctionTool.builder()
-            .name(IntentTool.NAME)
-            .description(IntentTool.DESCRIPTION)
+            .name(EnactTool.NAME)
+            .description(EnactTool.DESCRIPTION)
             .parameters(FunctionTool.Parameters.builder()
                 .putAllAdditionalProperties(intentParameters._allProperties())
                 .build())
@@ -201,7 +201,7 @@ class OpenAIInference(
                     intent = { intent ->
                         ResponseInputItem.ofFunctionCall(ResponseFunctionToolCall.builder()
                             .callId(intent.id)
-                            .name(IntentTool.NAME)
+                            .name(EnactTool.NAME)
                             .arguments(intent.arguments)
                             .build())
                     },
@@ -318,7 +318,7 @@ class OpenAIInference(
 
     /**
      * The reasoning becomes a monologue, the content a text, and the first call of a tool the intent,
-     * or an impediment, when it calls another tool, or carries no script, see [IntentTool.intent].
+     * or an impediment, when it calls another tool, or carries no script, see [EnactTool.intent].
      */
     internal fun phenomena(completion: ChatCompletion): List<Phenomenon> {
         val message = completion.choices().first().message()
@@ -327,7 +327,7 @@ class OpenAIInference(
             ?.asString()?.orElse(null)
         val content = message.content().orElse(null)?.takeIf { it.isNotBlank() }
         val intent = message.toolCalls().orElse(emptyList()).firstOrNull()?.function()?.orElse(null)?.let {
-            IntentTool.intent(it.function().name(), it.function().arguments())
+            EnactTool.intent(it.function().name(), it.function().arguments())
         }
         if (content == null && intent == null) {
             // what the output tokens were spent on is not perceived, e.g. a field of the endpoint's own
@@ -366,7 +366,7 @@ class OpenAIInference(
                     .forEach { phenomena += contents.text(it) }
                 item.isFunctionCall() -> {
                     val call = item.asFunctionCall()
-                    phenomena += IntentTool.intent(call.name(), call.arguments())
+                    phenomena += EnactTool.intent(call.name(), call.arguments())
                     break
                 }
                 else -> {}
@@ -377,14 +377,14 @@ class OpenAIInference(
 
 }
 
-/** The JSON schema of the input of the tool of intents, see [IntentTool]. */
+/** The JSON schema of the input of the tool of intents, see [EnactTool]. */
 private val intentParameters: FunctionParameters = FunctionParameters.builder()
     .putAdditionalProperty("type", JsonValue.from("object"))
-    .putAdditionalProperty("properties", JsonValue.from(IntentTool.properties))
+    .putAdditionalProperty("properties", JsonValue.from(EnactTool.properties))
     .build()
 
 /** The arguments of the call of the tool of intents, executing the script of this intent. */
-private val Phenomenon.Intent.arguments: String get() = jsonMapper().writeValueAsString(IntentTool.input(this))
+private val Phenomenon.Intent.arguments: String get() = jsonMapper().writeValueAsString(EnactTool.input(this))
 
 /** The texts among these parts of an assistant turn, as a single text, `null` when none. */
 /** The texts of these parts of an assistant turn, see [Turn.Assistant], joined, `null` when none. */

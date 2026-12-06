@@ -27,10 +27,10 @@ import com.xemantic.annie.Contents
 import com.xemantic.annie.Edit
 import com.xemantic.annie.Enunciation
 import com.xemantic.annie.Inference
-import com.xemantic.annie.Perceiver
 import com.xemantic.annie.Phenomenon
 import com.xemantic.annie.harness.cost
 import com.xemantic.annie.readBytes
+import com.xemantic.annie.ref
 import com.xemantic.ai.money.Money
 import com.xemantic.ai.money.ZERO
 import java.nio.file.FileAlreadyExistsException
@@ -44,6 +44,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.json.Json
 
 /**
  * Records a cogitation as a folder within [parentDir], named after the moment of its first
@@ -54,9 +57,16 @@ import kotlinx.coroutines.withContext
  * so that the files are listed in the order of their enunciation, while `cogitation.md` indexes the enunciations, and `constitution.md` holds the text of the constitution, the index naming it, see [Constitution],
  * which embeds the source of the harness unfolding the cogitation.
  *
+ * The cogitation is recorded as `cogitation.json` too, as it is serialized, its phenomena carrying only the refs of their content,
+ * and `contents.json` tells the file holding the content of each ref, so that a recording is read back, e.g. by the checks of the evals.
+ *
  * Inferences discarded by the harness, not enunciated in the cogitation, are recorded too, for inspection,
  * numbered after the enunciation following them, and by their order, e.g. `002-discarded-1-1-self-intent.kts`,
  * see [record].
+ *
+ * The JSON a cognizer exchanges with the API of its model is recorded too, as it was sent and received,
+ * in the `exchanges` subfolder of the cogitation, an invoked one having its own, so that the trace is not cluttered with it,
+ * named after the enunciation being inferred, e.g. `exchanges/002-request.json` and `exchanges/002-response.json`, see [request].
  *
  * Invoked cogitations are recorded in subfolders prefixed with the number and position of
  * the intent invoking them, e.g. `002-2-2026-10-14T15-02-08.074487Z`, listed next to `002-2-self-intent.kts`,
@@ -80,11 +90,20 @@ class CogitationRecorder(
 
     private val index = StringBuilder()
 
+    /** The cogitation as recorded last, written as JSON. */
+    private var cogitation: Cogitation? = null
+
+    /** The file holding the content of each ref, the first one recorded. */
+    private val files = linkedMapOf<String, String>()
+
     /** Positions of requests, the numbers of their enunciations followed by their positions within, by request id. */
     private val requests = mutableMapOf<String, String>()
 
     /** The inferences of the recorded enunciations, discarded ones included, by their labels, e.g. `002`. */
     private val inferences = mutableListOf<Pair<String, Enunciation>>()
+
+    /** The number of requests recorded for each enunciation being inferred, by its label, e.g. `002`. */
+    private val exchanges = mutableMapOf<String, Int>()
 
     /** The totals of the invoked cogitations, including the ones they invoke, by the names of their directories. */
     private val invoked = linkedMapOf<String, Totals>()
@@ -99,6 +118,7 @@ class CogitationRecorder(
     ): Unit = withContext(Dispatchers.IO) {
         mutex.withLock {
             val dir = dir ?: createDir(cogitation).also { dir = it }
+            this@CogitationRecorder.cogitation = cogitation
             discarded.forEachIndexed { index, enunciation ->
                 val label = "${number(recorded + 1)}-discarded-${index + 1}"
                 record(dir, label, enunciation, discarded = true)
@@ -111,6 +131,29 @@ class CogitationRecorder(
                 if (enunciation.inference != null) inferences += label to enunciation
             }
             write(dir)
+        }
+    }
+
+    /**
+     * Records the [json] of a request inferring the enunciation following the ones recorded, e.g. as `exchanges/002-request.json`,
+     * before it is sent, so that a request failing, or never answered, is recorded too.
+     * Any further request inferring the same enunciation is numbered, e.g. `002-request-2.json`, be it one inferring again
+     * after an inference failed, stalled or was discarded by the harness: the last one is the one of the enunciation, if it is inferred at all.
+     * Each request holds the whole cogitation, so the recording of a cogitation grows with the square of its inferences.
+     *
+     * @return recording the JSON of the response to this request next to it, e.g. as `002-response.json`.
+     */
+    suspend fun request(json: String): suspend (json: String) -> Unit = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val dir = checkNotNull(dir) { "No cogitation recorded yet to infer from" }.resolve("exchanges").createDirectories()
+            val label = number(recorded + 1)
+            val count = exchanges.merge(label, 1, Int::plus)!!
+            val suffix = if (count == 1) "" else "-$count"
+            dir.resolve("$label-request$suffix.json").writeText(json)
+            val respond: suspend (String) -> Unit = { response ->
+                withContext(Dispatchers.IO) { dir.resolve("$label-response$suffix.json").writeText(response) }
+            }
+            respond
         }
     }
 
@@ -133,6 +176,8 @@ class CogitationRecorder(
             if (total.inferences == 0) index else "$index\n${total.describe(invoked = total.inferences - own.inferences)}\n"
         )
         dir.resolve("inferences.json").writeText(inferencesJson(total))
+        cogitation?.let { dir.resolve("cogitation.json").writeText(Json.encodeToString(Cogitation.serializer(), it)) }
+        dir.resolve("contents.json").writeText(Json.encodeToString(MapSerializer(String.serializer(), String.serializer()), files))
         invoker?.invoked(dir, total)
     }
 
@@ -219,14 +264,15 @@ class CogitationRecorder(
             val suffix = if (count == 1) "" else "-$count"
             val file = "$position-${actant.type.name.lowercase()}-$kind.$extension"
             dir.resolve(file).writeBytes(content)
+            phenomenon.ref?.let { files.putIfAbsent(it, file) }
             val edits = (phenomenon as? Phenomenon.Intent)?.edits?.takeIf { it.isNotEmpty() }?.let { edits ->
                 val editsFile = "$position-${actant.type.name.lowercase()}-edits.json"
                 dir.resolve(editsFile).writeText(edits.json())
                 " [edits]($editsFile)"
             } ?: ""
-            // perceived by the cognizer only as its markup, see Phenomenon.Text.perceivedBy
-            val perceivedBy = (phenomenon as? Text)?.perceivedBy ?: (phenomenon as? Data)?.perceivedBy
-            val unperceived = if (perceivedBy == null || perceivedBy == Perceiver.SELF) "" else " not perceived"
+            // perceived by the cognizer only as its markup, see Phenomenon.Text.perceived
+            val perceived = (phenomenon as? Text)?.perceived ?: (phenomenon as? Data)?.perceived ?: true
+            val unperceived = if (perceived) "" else " not perceived"
             "[$kind$suffix]($file)$edits$unperceived"
         }
         val responding = enunciation.respondsTo?.let { id ->

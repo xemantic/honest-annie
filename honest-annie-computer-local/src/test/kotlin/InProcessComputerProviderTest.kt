@@ -55,13 +55,13 @@ class InProcessComputerProviderTest {
     }
 
     @Test
-    fun `should return the cogitations an intent invoked, and what it enunciated as its output`() = runTest(timeout = 5.minutes) {
+    fun `should return the cogitations an intent invoked, and what it perceived as its output`() = runTest(timeout = 5.minutes) {
         // given
         val repl = InProcessComputerProvider().start(Computer()).openRepl()
 
         // when
         val executed = repl.execute(
-            Phenomenon.Intent(script = $$"agency.enunciate(\"depth ${metacognition.cogitation().depth}\")\nagency.invoke(\"sub\", \"sub\")"),
+            Phenomenon.Intent(script = $$"agency.perceive(\"depth ${metacognition.cogitation().depth}\")\nagency.invoke(\"sub\", \"sub\")"),
             context
         )
 

@@ -35,12 +35,11 @@ import com.xemantic.annie.Enunciation
 import com.xemantic.annie.Inference
 import com.xemantic.annie.Edit
 import com.xemantic.annie.Phenomenon
-import com.xemantic.annie.Phenomenon.Monologue
 import com.xemantic.annie.harness.cognizer.Effort
 import com.xemantic.annie.harness.cognizer.InMemoryMonologueStore
 import com.xemantic.annie.harness.cognizer.MonologueTrace
 import com.xemantic.annie.harness.cognizer.MonologueVisibility
-import com.xemantic.annie.harness.cognizer.IntentTool
+import com.xemantic.annie.harness.cognizer.EnactTool
 import com.xemantic.annie.harness.cognizer.minimalPdf
 import com.xemantic.annie.harness.cognizer.redPixelPng
 import com.xemantic.annie.harness.cognizer.redPixelPngBase64
@@ -64,11 +63,11 @@ class OpenAIInferenceTest {
     private fun json(body: Any): JsonNode = json(jsonMapper().writeValueAsString(body))
 
     /** The arguments of the call of the tool of intents with the [script], as sent. */
-    private fun arguments(script: String): String = jsonMapper().writeValueAsString(mapOf(IntentTool.PARAMETER to script))
+    private fun arguments(script: String): String = jsonMapper().writeValueAsString(mapOf(EnactTool.PARAMETER to script))
 
     private val tool = """
-        {"name": "enact", "description": ${jsonMapper().writeValueAsString(IntentTool.DESCRIPTION)},
-         "parameters": {"type": "object", "properties": ${jsonMapper().writeValueAsString(IntentTool.properties)}}}
+        {"name": "enact", "description": ${jsonMapper().writeValueAsString(EnactTool.DESCRIPTION)},
+         "parameters": {"type": "object", "properties": ${jsonMapper().writeValueAsString(EnactTool.properties)}}}
     """
 
     /** A cogitation whose intent, expressed after a text, was executed, responded with text and an image. */
@@ -760,7 +759,7 @@ class OpenAIInferenceTest {
         )
 
         // when
-        val intents = arguments.map { IntentTool.intent("enact", it) }
+        val intents = arguments.map { EnactTool.intent("enact", it) }
 
         // then
         intents.forEach { intent ->
@@ -779,7 +778,7 @@ class OpenAIInferenceTest {
         ]}"""
 
         // when
-        val intent = IntentTool.intent("enact", arguments)
+        val intent = EnactTool.intent("enact", arguments)
 
         // then
         assert(intent is Intent && intent.edits == listOf(
@@ -795,7 +794,7 @@ class OpenAIInferenceTest {
         val impediments = listOf(
             """{"script": "1", "edits": [{"path": "/app/a.py", "new": "b"}, {"path": "/app/b.py", "new": "c"}, {"new": "d", "old": "c"}]}""",
             """{"script": "1", "edits": [{"new": "d", "old": "c"}, {"new": "f", "old": "e"}]}"""
-        ).map { IntentTool.intent("enact", it) }
+        ).map { EnactTool.intent("enact", it) }
 
         // then
         assert(impediments.all { it is Impediment && "had no `path`" in it.reason })
@@ -804,7 +803,7 @@ class OpenAIInferenceTest {
     @Test
     fun `should perceive call of the tool of intents with malformed edits as an impediment`() {
         // when
-        val impediment = IntentTool.intent("enact", """{"script": "1", "edits": [{"file": "/app/g.py", "new": "x"}]}""")
+        val impediment = EnactTool.intent("enact", """{"script": "1", "edits": [{"file": "/app/g.py", "new": "x"}]}""")
 
         // then
         assert(impediment == Phenomenon.Impediment(
@@ -822,7 +821,7 @@ class OpenAIInferenceTest {
         val arguments = """{"script": "1", "edits": [{"old": "a", "new": "b"}, {"old": "c", "new": "d"}]}"""
 
         // when
-        val impediment = IntentTool.intent("enact", arguments)
+        val impediment = EnactTool.intent("enact", arguments)
 
         // then
         assert(impediment == Phenomenon.Impediment(
@@ -849,7 +848,7 @@ class OpenAIInferenceTest {
         ))
 
         // when
-        val impediment = IntentTool.intent("enact", arguments)
+        val impediment = EnactTool.intent("enact", arguments)
 
         // then
         assert(impediment == Phenomenon.Impediment(

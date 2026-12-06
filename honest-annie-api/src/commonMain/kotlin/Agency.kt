@@ -41,12 +41,6 @@ data class Constitution(
     fun altered(text: String, reason: String, model: String = this.model) = Constitution(text, model, alters = id, reason = reason)
 }
 
-/**
- * Who perceives an enunciated text or data whole, the others perceiving only its reference.
- * [INVOKER]: the cogitation which invoked yours, once you rest. [NONE]: read only by scripts, yours or of your invoker, by its name.
- */
-enum class Perceiver { SELF, INVOKER, NONE }
-
 /** A code-based intent is using an agency instance to act. */
 interface Agency {
     /** current */
@@ -64,7 +58,7 @@ interface Agency {
      * perceiving their last enunciated phenomena once all of them rest, in the order they were invoked, each headed by its [name],
      * e.g. `prompts.forEachIndexed { i, prompt -> agency.invoke("part$i", prompt) }`.
      * A child the host could not unfold, e.g. its budget spent, is perceived as an impediment instead.
-     * @param name telling its outcome, read by [readText] in a later parent intent: unique among the invocations of an intent
+     * @param name telling its outcome, what it retained being read by [readText] in a later intent of yours: unique among the invocations of an intent
      * @param computer the type of a new computer to start for it, when null it runs on the current computer
      * @param repl the name of the REPL of its computer to run in, so that child cogitations can start a fresh REPL. Otherwise, the REPL is shared with the parent, and it starts with "default" on a new [computer]
      * @param independent whether it perceives itself as a root, note: the last enunciated phenomena will be still perceived by the parent
@@ -81,21 +75,31 @@ interface Agency {
         skills: List<String> = this.skills,
         use: List<String> = emptyList()
     )
+    /** You perceive the text once this intent is executed, your cogitation going on */
+    suspend fun perceive(text: String, contentType: String = "text/markdown")
+    /** You perceive the data, e.g. an image, like the text of the other [perceive] */
+    suspend fun perceive(bytes: ByteArray, contentType: String)
     /**
-     * Enunciates text, perceived whole by [perceivedBy], and otherwise as a reference to read it with [readText].
-     * An intent enunciating nothing to [Perceiver.SELF] rests your cogitation, what it enunciated being your answer.
-     * @param name telling it among the output, required for [Perceiver.NONE], `result` being kept for the value of the intent
-     * @throws IllegalStateException enunciating to [Perceiver.INVOKER] in an intent which enunciates to [Perceiver.SELF], invokes, or uses a skill
+     * Retains the text as a phenomenon perceived by no one, your cogitation going on: you perceive only a reference to it, and so does your invoker once you rest, its content read with [readText].
+     * @param name telling it, unique among what an intent retains, a later intent retaining by it again replacing it
      */
-    suspend fun enunciate(text: String, contentType: String = "text/markdown", perceivedBy: Perceiver = Perceiver.SELF, name: String? = null)
-    /** Enunciates data, read with [readBytes], like the text of the other [enunciate] */
-    suspend fun enunciate(bytes: ByteArray, contentType: String, perceivedBy: Perceiver = Perceiver.SELF, name: String? = null)
+    suspend fun retain(name: String, text: String, contentType: String = "text/markdown")
+    /** Retains data, read with [readBytes], like the text of the other [retain] */
+    suspend fun retain(name: String, bytes: ByteArray, contentType: String)
+    /**
+     * Enunciates the text to your invoker, as your answer, resting your cogitation once this intent is executed.
+     * What the intent perceives, or evaluates to, is perceived by no one.
+     * @throws IllegalStateException in an intent which invokes, or uses a skill
+     */
+    suspend fun enunciate(text: String, contentType: String = "text/markdown")
+    /** Enunciates data, e.g. an image, like the text of the other [enunciate] */
+    suspend fun enunciate(bytes: ByteArray, contentType: String)
     /** You will perceive the [reason] to act on it */
     suspend fun impede(reason: String)
     /** Renders the Kotlin declaration of the fully qualified [name], as available to scripts */
     suspend fun resolveDeclaration(name: String, page: Int = 1, pageSize: Int = 10): String?
     suspend fun searchDeclarations(query: String, page: Int = 1, pageSize: Int = 10): String?
-    /** Note: to perceive the execution output you have to enunciate */
+    /** Note: the execution output is not perceived unless you [perceive] it */
     suspend fun execute(
         command: List<String>,
         stdin: ByteArray? = null,
@@ -109,13 +113,13 @@ interface Agency {
      */
     suspend fun read(path: String, vararg lines: IntRange): String
     /**
-     * The text of a named enunciated phenomenon
-     * @param path a single name or `invocation_name/enunciation_name`, if you perceive these references as a parent
+     * The text of a retained phenomenon
+     * @param path its name, or `invocation_name/name` of one referred in the outcome of a cogitation you invoked, what your invoker retained being read the same way, unless you retained by the name
      */
     suspend fun readText(path: String, vararg lines: IntRange): String
     /**
-     * The data of a named enunciated phenomenon
-     * @param path a single name or `invocation_name/enunciation_name`, if you perceive these references as a parent
+     * The data of a retained phenomenon
+     * @param path its name, or `invocation_name/name` of one referred in the outcome of a cogitation you invoked, what your invoker retained being read the same way, unless you retained by the name
      */
     suspend fun readBytes(path: String): ByteArray
 }
@@ -141,7 +145,7 @@ suspend fun Agency.execute(
 /**
  * @param exitCode null when it was destroyed as the timeout elapsed
  * @param stdout decoded as UTF-8, telling if it was truncated
- * @param stdoutBytes the standard output as written, e.g. binary data to enunciate, truncated as [stdout] tells
+ * @param stdoutBytes the standard output as written, e.g. binary data to retain, truncated as [stdout] tells
  */
 class Execution(val exitCode: Int?, val stdout: String, val stderr: String, val stdoutBytes: ByteArray) {
     val succeeded: Boolean get() = exitCode == 0

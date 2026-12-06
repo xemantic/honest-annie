@@ -19,7 +19,6 @@
 package com.xemantic.annie.harness
 
 import com.xemantic.annie.InMemoryContents
-import com.xemantic.annie.Perceiver
 import com.xemantic.annie.Phenomenon
 import com.xemantic.annie.data
 import com.xemantic.annie.monologue
@@ -36,9 +35,9 @@ val testContents = InMemoryContents()
 /** The [Phenomenon.Text] of the [text], its content kept by the [testContents]. */
 fun text(text: String, contentType: String = "text/markdown"): Phenomenon.Text = testContents.text(text, contentType)
 
-/** The [text] as an intent resting its cogitation enunciates it: not perceived, by its [name], see `Agency.enunciate`. */
-fun answer(text: String, contentType: String = "text/markdown", name: String = "answer"): Phenomenon.Text =
-    text(text, contentType).copy(perceivedBy = Perceiver.NONE, name = name)
+/** The [text] as an intent retains it: not perceived, by its [name], see `Agency.retain`. */
+fun retained(text: String, contentType: String = "text/markdown", name: String = "answer"): Phenomenon.Text =
+    text(text, contentType).copy(perceived = false, name = name)
 
 /** The [Phenomenon.Data] of the [bytes], its content kept by the [testContents]. */
 fun data(bytes: ByteArray, contentType: String): Phenomenon.Data = testContents.data(bytes, contentType)

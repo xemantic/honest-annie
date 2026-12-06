@@ -21,6 +21,11 @@ package com.xemantic.annie.harness.cognizer
 import com.xemantic.annie.Cogitation
 import com.xemantic.annie.Inference
 import com.xemantic.annie.Phenomenon
+import io.github.oshai.kotlinlogging.KotlinLogging
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Duration
+
+private val logger = KotlinLogging.logger {}
 
 /**
  * The cognizer unfolding every cogitation, e.g. by inferring with a model through its API.
@@ -32,6 +37,23 @@ fun interface Cognizer {
     /** A single inference, see [Cognized]. */
     suspend fun cognize(cogitation: Cogitation): Cognized
 
+}
+
+/** No response came to an inference within its limit, in any of its attempts, see [limited]. */
+class InferenceStalledException(message: String) : IllegalStateException(message)
+
+/**
+ * This cognizer, each of its inferences answering within the [limit], or cancelled and inferred again, [attempts] times in all,
+ * failing with an [InferenceStalledException] once the last one stalls: an endpoint now and then accepts a request and never answers,
+ * which would otherwise keep the cogitation, and every cogitation awaiting it, from ever resting.
+ * The limit bounds the whole inference, its monologue included, as the response is not streamed.
+ */
+fun Cognizer.limited(limit: Duration, attempts: Int = 2): Cognizer = Cognizer { cogitation ->
+    repeat(attempts) { attempt ->
+        withTimeoutOrNull(limit) { cognize(cogitation) }?.let { return@Cognizer it }
+        logger.warn { "No response to the inference within $limit, attempt ${attempt + 1} of $attempts" }
+    }
+    throw InferenceStalledException("No response to the inference within $limit, in any of $attempts attempts")
 }
 
 /**

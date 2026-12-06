@@ -38,6 +38,7 @@ and every line break inside a paragraph costs one token on the Claude models, wh
   Annotating the whole function silently opts every other call in its body into the same API, hiding future accidental usages.
 
 - Context-sensitive resolution is enabled, so a type check of a sealed type names the subtype alone, e.g. `is Data` rather than `is Phenomenon.Data`, with no import of it.
+  It does not reach a type argument: `filterIsInstance<Phenomenon.Text>()` keeps the qualifier, `filterIsInstance<Text>()` not compiling.
   Keep the qualifier where the short name already resolves to another class, e.g. `Phenomenon.Skill` where `Skill` of the harness is visible, which the compiler refuses as ambiguous,
   and in the scripts of intents, e.g. the ones of tests and constitutions, which are compiled without it.
 - Build strings with the `+` of the API, see `Text.kt`, e.g. `buildString { +"$name: " + length }`, or `builder { +"…" }` on a `StringBuilder` kept in a property,
@@ -74,7 +75,7 @@ and every line break inside a paragraph costs one token on the Claude models, wh
   Make every scripted cognizer of a test answer with text once its script goes unexpected.
   A script using what a skill provides, e.g. `metacognition`, in a cogitation which did not use the skill, is refused, so a test cognizer always answering with it repeats it forever:
   its cogitation uses the skill first, by `agency.use`, or the test gives it as used, by `Cogitation.usedSkills`.
-  So does an intent enunciating anything it perceives, as an intent rests its cogitation only when nothing it enunciated is perceived by `Perceiver.SELF`:
+  So does an intent which never enunciates, as an intent rests its cogitation only by `agency.enunciate`:
   a test looping this way is reported by Gradle as *skipped*, not failed, so check the report for skipped tests too.
 - `createPythonVenv` only checks that `.venv/bin/python` exists, so a `.venv` with no pip (see the Debian/Ubuntu note in [README.md](README.md#running)) is never recreated, and `installPythonPackages` fails with `No module named pip`.
 
@@ -96,6 +97,10 @@ and every line break inside a paragraph costs one token on the Claude models, wh
 - Never write a placeholder of a constitution, e.g. `{{skills}}` or `{{computers}}`, in a comment of `honest-annie-api`: the source is pasted into the constitution, where the host fills in every placeholder, so the comment would tell the cognizer the skills instead.
 - Two equal alterations of a `Constitution` are not `==`, as `created` is stamped at creation: compare constitutions by `id`, which leaves `created` out.
 - `./gradlew test` runs only the JVM modules: the tests of the multiplatform ones, e.g. `honest-annie-api` and `honest-annie-protocol`, run by `allTests` (or `jvmTest`).
+
+- The system clock steps back now and then, e.g. adjusted while an intent executes, so two readings of `Clock.System.now()` are not ordered,
+  and an `Enunciation` built from them fails its `finalized >= initiated` check, resting the cogitation impeded, as one oolong run did.
+  Measure what takes time with `TimeSource.Monotonic`, adding it to the moment it was initiated, as `unfold` does.
 
 - Harbor sets the `env` of an agent of a job config over the environment of every command the agent executes in the task,
   so a variable the adapter rewrites for the task, e.g. `ANNIE_CONSTITUTION`, a path on the host becoming a path in the task,

@@ -21,6 +21,7 @@ package com.xemantic.annie.harness.cognizer.claude
 import com.anthropic.client.AnthropicClient
 import com.anthropic.core.JsonValue
 import com.anthropic.core.jsonMapper
+import com.anthropic.errors.AnthropicServiceException
 import com.anthropic.models.messages.Base64ImageSource
 import com.anthropic.models.messages.Base64PdfSource
 import com.anthropic.models.messages.CacheControlEphemeral
@@ -49,8 +50,9 @@ import com.xemantic.annie.Phenomenon.Monologue
 import com.xemantic.annie.harness.cognizer.Cognized
 import com.xemantic.annie.harness.cognizer.Cognizer
 import com.xemantic.annie.harness.cognizer.Effort
+import com.xemantic.annie.harness.cognizer.Exchanges
 import com.xemantic.annie.harness.cognizer.InMemoryMonologueStore
-import com.xemantic.annie.harness.cognizer.IntentTool
+import com.xemantic.annie.harness.cognizer.EnactTool
 import com.xemantic.annie.harness.cognizer.MonologueStore
 import com.xemantic.annie.harness.cognizer.MonologueTrace
 import com.xemantic.annie.harness.cognizer.MonologueVisibility
@@ -58,7 +60,10 @@ import com.xemantic.annie.harness.cognizer.Perceived
 import com.xemantic.annie.harness.cognizer.Turn
 import com.xemantic.annie.harness.cognizer.systemPrompt
 import com.xemantic.annie.harness.cognizer.toTurns
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.future.await
+import kotlinx.coroutines.runInterruptible
 
 /**
  * A [Cognizer] speaking to Claude through the Messages API of the official Anthropic SDK,
@@ -68,11 +73,13 @@ import kotlinx.coroutines.future.await
  * is returned as [Monologue] phenomena, their exact form kept in the [monologues],
  * to be replayed on subsequent inferences only when it was produced
  * by the very same [modelId], whatever endpoint served it, as other models cannot verify it.
- * It expresses its intent by calling the only tool offered, see [IntentTool], one call at a time,
+ * It expresses its intent by calling the only tool offered, see [EnactTool], one call at a time,
  * the text it writes being a [Phenomenon.Text], replayed to any model: its answer when it calls no tool.
  *
  * The constitution is cached by a breakpoint of its own, shared by every cogitation of the tree,
  * while the growing cogitation is cached by the automatic (top-level) breakpoint, both for the [cache] lifetime.
+ *
+ * The body of each request, and the one of its response, exactly as received, are told to the [Exchanges] of the coroutine cognizing, if any.
  *
  * @param model the model id as known to the endpoint, e.g. a Bedrock one.
  * @param contents keeping the content of the texts and data of the cogitations, the ones it infers too, see [Contents].
@@ -107,7 +114,21 @@ class ClaudeInference(
 ) : Cognizer {
 
     override suspend fun cognize(cogitation: Cogitation): Cognized {
-        val message = client.async().messages().create(request(cogitation)).await()
+        val request = request(cogitation)
+        val exchanges = currentCoroutineContext()[Exchanges]
+        // the body as the SDK serializes it, before a backend of the client, e.g. the one of Bedrock, adapts it to its endpoint
+        val respond = exchanges?.request(jsonMapper().writeValueAsString(request._body()))
+        val json = try {
+            client.async().messages().withRawResponse().create(request).await().use { response ->
+                runInterruptible(Dispatchers.IO) { response.body().readBytes().decodeToString() }
+            }
+        } catch (e: AnthropicServiceException) {
+            // the response of an error is parsed by the SDK, so it is told as serialized again
+            respond?.invoke(jsonMapper().writeValueAsString(e.body()))
+            throw e
+        }
+        respond?.invoke(json)
+        val message = jsonMapper().readValue(json, Message::class.java)
         return Cognized(phenomena(message, cogitation), inference(message, cogitation))
     }
 
@@ -133,11 +154,11 @@ class ClaudeInference(
         .cacheControl(CacheControlEphemeral.builder().ttl(cache).build())
         .thinking(ThinkingConfigAdaptive.builder().display(visibility.claudeDisplay).build())
         .addTool(Tool.builder()
-            .name(IntentTool.NAME)
-            .description(IntentTool.DESCRIPTION)
+            .name(EnactTool.NAME)
+            .description(EnactTool.DESCRIPTION)
             .inputSchema(Tool.InputSchema.builder()
                 .properties(Tool.InputSchema.Properties.builder()
-                    .putAllAdditionalProperties(IntentTool.properties.mapValues { JsonValue.from(it.value) })
+                    .putAllAdditionalProperties(EnactTool.properties.mapValues { JsonValue.from(it.value) })
                     .build())
                 .putAdditionalProperty("additionalProperties", JsonValue.from(false))
                 .build())
@@ -165,9 +186,9 @@ class ClaudeInference(
             intent = { intent ->
                 ContentBlockParam.ofToolUse(ToolUseBlockParam.builder()
                     .id(intent.id)
-                    .name(IntentTool.NAME)
+                    .name(EnactTool.NAME)
                     .input(ToolUseBlockParam.Input.builder()
-                        .putAllAdditionalProperties(IntentTool.input(intent).mapValues { JsonValue.from(it.value) })
+                        .putAllAdditionalProperties(EnactTool.input(intent).mapValues { JsonValue.from(it.value) })
                         .build())
                     .build())
             },
@@ -275,7 +296,7 @@ class ClaudeInference(
                 }
                 block.isToolUse() -> {
                     val use = block.asToolUse()
-                    phenomena += IntentTool.intent(use.name(), jsonMapper().writeValueAsString(use._input()))
+                    phenomena += EnactTool.intent(use.name(), jsonMapper().writeValueAsString(use._input()))
                     break
                 }
                 else -> {}

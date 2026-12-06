@@ -4,7 +4,7 @@
 
 ### Answering
 
-Answer only with your final answer, complete, in exactly the form the task asks for, and nothing else, or, when you cannot answer, with what you need to proceed, or why the task cannot be done: never enunciate an interim finding, e.g. the output of a command, to `Perceiver.INVOKER` or `Perceiver.NONE` alone, which would end the cogitation with it as your answer. Nor write, without calling the tool, what you are about to do, which would end the cogitation the same way: call the tool instead. An answer a script computed, e.g. a long list, is enunciated by a script, never written out by you.
+Answer only with your final answer, complete, in exactly the form the task asks for, and nothing else, or, when you cannot answer, with what you need to proceed, or why the task cannot be done: never enunciate an interim finding, e.g. the output of a command, which would end the cogitation with it as your answer: perceive it instead. Nor write, without calling the tool, what you are about to do, which would end the cogitation the same way: call the tool instead. An answer a script computed, e.g. a long list, is enunciated by a script, never written out by you.
 
 Each response to your intents tells what your cogitation spent so far, and, once little is left, what is left to spend: weigh every further step against it.
 

@@ -34,6 +34,34 @@ def recording(prompt, answer):
     return root
 
 
+def invoked_recording(*exchanges):
+    """
+    A recording of a cogitation invoking others by a single intent, each judging items, in the layout honest-annie
+    writes since the prompt of an invoked cogitation is its own first enunciation: given as prompts and answers.
+    """
+    root = Path(tempfile.mkdtemp())
+    cogitation = root / "2026-12-04T00-10-34.456254Z"
+    cogitation.mkdir()
+    table = "| 005 | self `self` | … | [intent](005-3-self-intent.kts) | … |\n"
+    for n, (prompt, answer) in enumerate(exchanges):
+        invoked = cogitation / f"005-3-2026-12-04T00-10-54.95776{n}Z"
+        invoked.mkdir()
+        (invoked / "cogitation.md").write_text(
+            "| 001 | self `self` | … | [text](001-1-self-text.md) |  |\n"
+            "| 002 | self `self` | … | [monologue](002-1-self-monologue.md) [intent](002-2-self-intent.kts) | … |\n"
+            "| 003 | self `self` | … | [text](003-1-self-text.md) not perceived |  |\n"
+        )
+        (invoked / "001-1-self-text.md").write_text(prompt)
+        (invoked / "002-1-self-monologue.md").write_text("0: DESC, as I first thought\n")
+        (invoked / "003-1-self-text.md").write_text(answer)
+        # the answers reach the invoker in the order the invoked cogitations rest, not the one they were invoked in
+        response = 8 + len(exchanges) - 1 - n
+        table += f"| {response:03} | self `self` ↩ 005-3 | … | [text]({response:03}-1-self-text.md) not perceived |  |\n"
+        (cogitation / f"{response:03}-1-self-text.md").write_text(answer)
+    (cogitation / "cogitation.md").write_text(table)
+    return root
+
+
 def prime_recording(*subagents, said=("Done.",), code=()):
     """A recording of a Prime Agent run, of the root session and its subagents, each a list of entries, in the layout it writes."""
     root = Path(tempfile.mkdtemp())
@@ -138,6 +166,24 @@ class JudgmentsTest(unittest.TestCase):
         # then
         assert judged == {0: "entity", 1: "entity", 2: "abbreviation"}, judged
 
+
+    def test_reads_the_judgments_of_cogitations_whose_prompt_is_their_first_enunciation(self):
+        # given
+        rows = ROWS + [["Nov 25, 2024", "35398", "What does IOC stand for ?", "abbreviation"]]
+        legend = "Classify as ABBR (abbreviation), ENTY (entity) or DESC (description and abstract concept).\n\n"
+        root = invoked_recording(
+            (legend + "0|What does IOC stand for ?\n1|What kind of car did Janis Joplin ask the Lord to buy her ?\n",
+             "0: ABBR\n1: ENTY\n"),
+            (legend + "2|How do you recognize anorexia ?\n3|What does IOC stand for ?\n", "2: DESC\n3: DESC\n"),
+        )
+
+        # when
+        judged = oolong_eval.judgments(root, rows)
+
+        # then
+        assert judged == {
+            0: "abbreviation", 1: "entity", 2: "description and abstract concept", 3: "description and abstract concept"
+        }, judged
 
     def test_reads_labels_reconciled_by_question_in_a_script(self):
         # given
@@ -649,6 +695,40 @@ class AnnieEnvironmentTest(unittest.TestCase):
         assert env["ANNIE_EFFORT"] == "high"
 
 
+class ChecksTest(unittest.TestCase):
+
+    def test_tells_the_rate_of_each_check_of_how_the_cogitations_unfolded(self):
+        # given
+        checked = {
+            "enunciated-retained": {"description": "…", "runs": 16, "findings": {}},
+            "intent-impeded": {"description": "…", "runs": 16, "findings": {
+                "agnews-1": ["2026#003 error: Unresolved reference 'x'", "2026#007 no file"],
+                "imdb-2": ["2026#005 no file"]
+            }}
+        }
+
+        # when
+        lines = oolong_eval.described_checks(checked)
+
+        # then
+        assert lines == [
+            "  enunciated-retained  0 of 16 runs",
+            "  intent-impeded       2 of 16 runs, 3 findings: agnews-1, imdb-2"
+        ]
+
+    def test_tells_no_checks_of_a_run_recorded_without_its_cogitations_as_json(self):
+        # given
+        run_dir = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, run_dir)
+        (run_dir / "task-1" / "2026").mkdir(parents=True)
+
+        # when
+        checked = oolong_eval.checks(run_dir)
+
+        # then
+        assert checked is None
+
+
 class AwakeTest(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which(oolong_eval.CAFFEINATE), "needs caffeinate of macOS")
@@ -678,6 +758,31 @@ class ClaudeCodeTest(unittest.TestCase):
     def result(tool_use_id, text, parent=None):
         return {"type": "user", "parent_tool_use_id": parent, "message": {"content": [
             {"type": "tool_result", "tool_use_id": tool_use_id, "content": [{"type": "text", "text": text}]}]}}
+
+    def test_runs_claude_code_in_its_minimal_mode_only_when_asked(self):
+        # when
+        default = oolong_eval.claude_code_command("claude-haiku-5-5", "medium", "the prompt", bare=False)
+        bare = oolong_eval.claude_code_command("claude-haiku-5-5", "medium", "the prompt", bare=True)
+
+        # then
+        assert "--bare" not in default
+        assert "--bare" in bare and bare.index("--bare") < bare.index("--")
+        assert bare[-2:] == ["--", "the prompt"] and default[-2:] == ["--", "the prompt"]
+
+    def test_pins_the_subagents_of_claude_code_to_the_evaluated_model_and_effort(self):
+        # when
+        pinned = oolong_eval.claude_code_pinned("claude-sonnet-5-5", "medium")
+        unset = oolong_eval.claude_code_pinned("claude-sonnet-5-5", None)
+
+        # then
+        assert pinned == {
+            "CLAUDE_CODE_SUBAGENT_MODEL": "claude-sonnet-5-5",
+            "ANTHROPIC_DEFAULT_HAIKU_MODEL": "claude-sonnet-5-5",
+            "ANTHROPIC_DEFAULT_SONNET_MODEL": "claude-sonnet-5-5",
+            "ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-sonnet-5-5",
+            "CLAUDE_CODE_SUBAGENT_EFFORT": "medium",
+        }
+        assert "CLAUDE_CODE_SUBAGENT_EFFORT" not in unset
 
     def test_reads_the_totals_the_subagents_and_the_code_of_a_run(self):
         # given

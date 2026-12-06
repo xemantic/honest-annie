@@ -36,7 +36,9 @@ import com.xemantic.annie.Edit
 import com.xemantic.annie.Phenomenon
 import com.xemantic.annie.Phenomenon.Monologue
 import com.xemantic.annie.skill
+import com.sun.net.httpserver.HttpServer
 import com.xemantic.annie.harness.cognizer.Effort
+import com.xemantic.annie.harness.cognizer.Exchanges
 import com.xemantic.annie.harness.cognizer.InMemoryMonologueStore
 import com.xemantic.annie.harness.cognizer.IntentTool
 import com.xemantic.annie.harness.cognizer.MonologueTrace
@@ -46,7 +48,14 @@ import com.xemantic.annie.harness.cognizer.redPixelPng
 import com.xemantic.annie.harness.cognizer.redPixelPngBase64
 import com.anthropic.models.messages.CacheControlEphemeral
 import com.xemantic.kotlin.test.assert
+import com.anthropic.errors.BadRequestException
+import com.xemantic.kotlin.test.have
+import com.xemantic.kotlin.test.should
+import java.net.InetSocketAddress
 import kotlin.io.encoding.Base64
+import kotlin.test.assertFailsWith
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlin.test.Test
 import kotlin.time.Instant
 
@@ -738,6 +747,110 @@ class ClaudeInferenceTest {
                 ]}}
             ]}
         """))
+    }
+
+    /** The requests and responses told by a cognizer, in the order they were told. */
+    private class ToldExchanges : Exchanges {
+        val requests = mutableListOf<String>()
+        val responses = mutableListOf<String>()
+        override suspend fun request(json: String): suspend (String) -> Unit {
+            requests += json
+            return { responses += it }
+        }
+    }
+
+    /** Runs the [block] with a client of an endpoint answering every request with the [status] and the [response], given the bodies it received. */
+    private suspend fun answering(
+        response: String,
+        status: Int = 200,
+        block: suspend (client: com.anthropic.client.AnthropicClient, received: List<String>) -> Unit
+    ) {
+        val received = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { exchange ->
+            received += exchange.requestBody.readBytes().decodeToString()
+            val bytes = response.encodeToByteArray()
+            exchange.responseHeaders.add("Content-Type", "application/json")
+            exchange.sendResponseHeaders(status, bytes.size.toLong())
+            exchange.responseBody.use { it.write(bytes) }
+        }
+        server.start()
+        try {
+            block(
+                AnthropicOkHttpClient.builder().apiKey("test").baseUrl("http://127.0.0.1:${server.address.port}").build(),
+                received
+            )
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun `should tell the exact request sent and the exact response received`() = runTest {
+        // given
+        // formatted as no serializer would, with a property unknown to the SDK
+        val response = """{ "id":"msg_1",   "type":"message", "role":"assistant", "model":"claude-opus-5-5",
+            "content":[{"type":"text","text":"6 * 7"}], "stop_reason":"end_turn", "stop_sequence":null,
+            "usage":{"input_tokens":3,"output_tokens":2},  "unknown_to_sdk": 42 }"""
+        val exchanges = ToldExchanges()
+
+        answering(response) { client, received ->
+            val inference = ClaudeInference(contents = testContents, client = client, model = "claude-opus-5-5")
+
+            // when
+            val cognized = withContext(exchanges) { inference.cognize(cogitation()) }
+
+            // then
+            exchanges should {
+                have(requests == received.toList())
+                have(json(requests.single())["model"].asText() == "claude-opus-5-5")
+                have(responses == listOf(response))
+            }
+            cognized should {
+                have(phenomena.single().content == "6 * 7")
+                have(this.inference!!.tokens == mapOf("input" to 3L, "output" to 2L))
+            }
+        }
+    }
+
+    @Test
+    fun `should tell the response of a failing request`() = runTest {
+        // given
+        val response = """{"type": "error", "error": {"type": "invalid_request_error", "message": "max_tokens: too many"}}"""
+        val exchanges = ToldExchanges()
+
+        answering(response, status = 400) { client, received ->
+            val inference = ClaudeInference(contents = testContents, client = client, model = "claude-opus-5-5")
+
+            // when
+            assertFailsWith<BadRequestException> {
+                withContext(exchanges) { inference.cognize(cogitation()) }
+            }
+
+            // then
+            exchanges should {
+                have(requests == received.toList())
+                have(json(responses.single()) == json(response))
+            }
+        }
+    }
+
+    @Test
+    fun `should infer when no exchanges are told`() = runTest {
+        // given
+        val response = """{"id": "msg_1", "type": "message", "role": "assistant", "model": "claude-opus-5-5",
+            "content": [{"type": "text", "text": "6 * 7"}], "stop_reason": "end_turn", "stop_sequence": null,
+            "usage": {"input_tokens": 3, "output_tokens": 2}}"""
+
+        answering(response) { client, _ ->
+            val inference = ClaudeInference(contents = testContents, client = client, model = "claude-opus-5-5")
+
+            // when
+            val cognized = inference.cognize(cogitation())
+
+            // then
+            assert(cognized.phenomena.single().content == "6 * 7")
+        }
     }
 
 }

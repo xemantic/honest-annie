@@ -29,7 +29,7 @@ import kotlinx.serialization.Serializable
  *
  * What an intent does, e.g. executing a process, it does on the computer of the executor,
  * through the agency the executor provides it with, so that the executor can be a process of its own,
- * the cogitations it invokes, and what it enunciates, being kept by the executor, see [ExecutedIntent],
+ * the cogitations it invokes, and what it perceives, retains and enunciates, being kept by the executor, see [ExecutedIntent],
  * while what it perceives of its cogitation, it perceives through the given metacognition.
  */
 interface ScriptExecutor : AutoCloseable {
@@ -51,7 +51,7 @@ interface ScriptExecutor : AutoCloseable {
      * then its script, unless an edit failed, or the script is blank, in the [Phenomenon.Intent.language] of the intent.
      *
      * A Kotlin script is executed given the agency of the executor, provided as `agency`,
-     * what the script invokes, see [ExecutedIntent.invoked], what it enunciates, see [ExecutedIntent.output],
+     * what the script invokes, see [ExecutedIntent.invoked], what it perceives, retains and enunciates, see [ExecutedIntent.output],
      * and the skills it uses, see [ExecutedIntent.skills], some of the [skills] its cogitation can use, being part of neither its result,
      * the [constitution] and the [repl] of its cogitation provided as `agency.constitution` and `agency.repl`, failing when `null`,
      * and given what the [usedSkills] of its cogitation provide, e.g. the [metacognition] of the current step of the harness as `metacognition`,
@@ -71,7 +71,7 @@ interface ScriptExecutor : AutoCloseable {
      * of a bash script, what its process wrote to its standard output and error, followed by its exit code.
      * If the script failed, or timed out, the [Phenomenon.Impediment] describing it follows what Python printed instead of the value.
      * If an edit failed, its [Phenomenon.Impediment] is the only phenomenon, no file being changed, and the script not executed.
-     * The [ExecutedIntent.output] is what the script enunciated, and the [ExecutedIntent.invoked] the cogitations it invoked,
+     * The [ExecutedIntent.output] is what the script perceived and retained, its value included, or enunciated, and the [ExecutedIntent.invoked] the cogitations it invoked,
      * the content of the texts and data it created being the [ExecutedIntent.contents].
      */
     suspend fun execute(
@@ -113,13 +113,12 @@ interface ScriptExecutor : AutoCloseable {
 
 /**
  * An intent executed by a [ScriptExecutor]: its [result], the response of the computer to the intent,
- * its [output], what its script enunciated through the agency, e.g. by [Agency.enunciate],
- * to be enunciated by the harness as the output of the cogitation,
+ * its [output], what its script perceived and retained through the agency, see [Agency.perceive] and [Agency.retain], followed by its value,
+ * to be enunciated by the harness in the cogitation, or, when it [rests], what it enunciated and retained, see [Agency.enunciate], the output of the cogitation,
  * the cogitations it [invoked], in their order, see [Agency.invoke], to be unfolded by the host,
  * the [contents] of the texts and data it created, by their refs, to be kept by the host, see [Contents.keepAll],
  * the names of the [skills] it used, in their order, see [Agency.use], whose documents the harness responds with,
- * and whether it [rests] its cogitation: a Kotlin intent does, when nothing it enunciated is perceived by its cogitation, see [Agency.enunciate],
- * its value then enunciated to the invoker, named `result`, and it neither invoked, nor failed, nor impeded.
+ * and whether it [rests] its cogitation: a Kotlin intent does, when it enunciated, see [Agency.enunciate], and neither failed, nor impeded.
  */
 data class ExecutedIntent(
     val result: List<Phenomenon>,

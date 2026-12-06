@@ -168,7 +168,7 @@ class ExecutorProcessTest {
     @Test
     fun `should send the content of what the intent created along its result`() = test {
         // when
-        val executed = executor.repl().execute("agency.enunciate(byteArrayOf(4, 2), \"image/png\")\n\"value\"")
+        val executed = executor.repl().execute("agency.perceive(byteArrayOf(4, 2), \"image/png\")\n\"value\"")
 
         // then
         assert(executed.text(executed.output.last()) == "value")
@@ -176,14 +176,14 @@ class ExecutorProcessTest {
     }
 
     @Test
-    fun `should return what the intent enunciated in the executor process as its output`() = test {
+    fun `should return what the intent perceived in the executor process as its output`() = test {
         // given
 
         // when
         val executed = executor.repl().execute(
             """
-            agency.enunciate("first")
-            agency.enunciate(byteArrayOf(4, 2), "image/png")
+            agency.perceive("first")
+            agency.perceive(byteArrayOf(4, 2), "image/png")
             agency.impede("stuck")
             agency.invoke("Count", "Count", agency.constitution.altered("Be brief", "Briefer counting"))
             """.trimIndent())

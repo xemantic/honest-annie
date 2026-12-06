@@ -38,7 +38,7 @@ import com.xemantic.annie.text
 // Each intent is executed as a Kotlin script in the session of the intents of the cogitation, stateful like a Kotlin notebook,
 // so that its declarations stay visible to the next intents. Its body suspends, calling suspend functions directly,
 // and the value of its last expression is its result. `agency` is provided: the Agency within the
-// cogitation, invoking new cogitations, enunciating its output, using skills, acting on the computer and resolving the Kotlin API.
+// cogitation, invoking new cogitations, perceiving, retaining and enunciating, using skills, acting on the computer and resolving the Kotlin API.
 // What a skill provides, e.g. `http`, is provided too, once the cogitation used the skill, see `Cogitation.usedSkills`,
 // a skill it can use, see `Cogitation.skills`, the result of the intent using it ending with the document of the skill, see `Phenomenon.Skill`.
 // An intent of the `language` python is executed by the Python of the REPL, which the `python` skill provides to the Kotlin scripts, and one of bash as a process,
@@ -48,19 +48,20 @@ import com.xemantic.annie.text
 // An inference expressing text, and no intent, answers with it: the text is the output of the cogitation, which rests.
 // A cogitation rests once its last enunciation rests it, see `Enunciation.rests`: the actant tells nothing of it,
 // as self also enunciates the prompt of an invoked cogitation, and the outcomes of the ones it invoked.
-// What an intent enunciates through `agency` is enunciated by self after the intent, perceived by the cognizer, as the cogitation is unfolded further,
-// unless the intent rests: then it is the output of the cogitation, addressed to its invoker instead, and never what an earlier intent enunciated.
-// A text or data enunciated to another `Perceiver` than self, see `Phenomenon.Text.perceivedBy`, is perceived only as its markup, its content read by the path of its name, see `Agency.readText`.
-// An intent rests implicitly, with no call asking for it: when nothing it enunciated is perceived by self,
-// as its cognizer would perceive nothing of it to act on, unless it invokes: then the cognizer perceives the outcomes, and infers again.
-// The invoker perceives whole what the resting intent enunciated to it, by `Perceiver.INVOKER`, and only the markup of what is perceived by none,
-// which its scripts read by the path of the invocation and the name. An intent enunciating to the invoker, yet going on, is refused, see the executor.
-// The value of the script, unless `Unit`, `null` or a function, is enunciated the same way, as the last of what the intent enunciates:
-// perceived by self, unless the intent rests, then by the invoker, named `result`.
-// A Kotlin intent evaluating to no value, which enunciated, invoked and used nothing, enunciates the text `No enunciations`, so that the cognizer perceives it.
+// What an intent perceives through `agency`, see `Agency.perceive`, is enunciated by self after the intent, perceived by the cognizer, as the cogitation is unfolded further,
+// and so is the value of its script, unless `Unit`, `null` or a function, as the last of it.
+// A text or data an intent retains, see `Agency.retain` and `Phenomenon.Text.perceived`, is perceived only as its markup, its content read by its name, see `Agency.readText`.
+// An intent rests the cogitation only by enunciating, see `Agency.enunciate`: what it enunciated, and retained, is the output of the cogitation, addressed to its invoker,
+// after what the earlier intents of the cogitation retained, the last one of each name, also when it rests by a text, and never what an earlier intent perceived,
+// while what the resting intent perceived, its value included, is dropped, perceived by no one.
+// The invoker perceives whole what the resting intent enunciated, and only the markup of what the cogitation retained,
+// which its scripts read by the path of the invocation and the name. An intent enunciating, yet invoking or using a skill, is refused, see the executor.
+// A Kotlin intent evaluating to no value, which perceived, retained, invoked and used nothing, perceives the text `Nothing perceived`.
 // The result of the intent is enunciated by the computer, responding to the intent:
 // where its edits were applied, what Python printed, or the impediment describing its failure, if it failed.
-// An intent which impedes, see `Agency.impede`, never rests, the cognizer perceiving the reason among what it enunciated.
+// An intent which impedes, see `Agency.impede`, or fails, never rests, the cognizer perceiving the reason, and nothing it enunciated reaching anyone.
+// Each enunciation tells when it was initiated, by the clock, and finalized: the time elapsed since, measured apart from the clock,
+// which may step back while an inference or an intent takes its time, e.g. as the system adjusts it, is added to the moment it was initiated.
 // The content of the texts and data of the cogitation is kept apart, by its ref, see `Contents`:
 // the content of what an intent created arrives along its result, to be kept with the rest.
 // The cogitations it invoked are unfolded by the host, each one from its prompt, the current one awaiting their outcomes,
@@ -68,7 +69,7 @@ import com.xemantic.annie.text
 // each headed by the name of its invocation, the cognizer inferring again, so that it decides what follows from them.
 // The cogitation rests, until another interaction progresses it, when the intent is not responded:
 // when it rests, invoking nothing, using no skill, and neither failing nor impeding.
-// Any other intent with an empty result, enunciating and invoking nothing, e.g. of a blank script, or of Python printing nothing,
+// Any other intent with an empty result, perceiving and invoking nothing, e.g. of a blank script, or of Python printing nothing,
 // is responded with a text telling that nothing of it is perceived.
 // Each response ends with what the cogitation spent so far, its inferences and their tokens,
 // and, once a fifth or less is left of what its host limits, what its whole tree may still spend, see `Allowance`,
@@ -85,12 +86,14 @@ import com.xemantic.annie.text
 // rather than the text along the call ending the cogitation as its answer.
 import com.xemantic.annie.harness.cognizer.Cognizer
 import kotlin.time.Clock
+import kotlin.time.TimeSource
 
 /**
  * Unfolds the cogitation of the [metacognition] by a single step, see [Cogitation]:
  * an inference of the [cognizer], and the intent it expresses, executed by the [executor],
  * the content of the texts and data being kept by the [contents], the documents of the [skills] loaded by it,
- * telling what the whole tree may still spend, by the [allowance] its host gives, once little is left.
+ * telling what the whole tree may still spend, by the [allowance] its host gives, once little is left,
+ * each enunciation initiated at the moment the [clock] tells.
  * This source is the document of the harness skill, see `generateConstitution`, so that the cognizer can know how it is unfolded.
  */
 internal suspend fun unfold(
@@ -99,13 +102,14 @@ internal suspend fun unfold(
     metacognition: Metacognition,
     contents: Contents,
     skills: List<Skill>,
+    clock: Clock = Clock.System,
     allowance: () -> Allowance
 ): Cogitation {
     val cogitation = metacognition.cogitation()
     val computer = Actant(type = Actant.Type.COMPUTER, name = "user's computer")
     val nothingPerceived = contents.text(
-        "The intent evaluated to nothing, and enunciated nothing, so that nothing of it is perceived, " +
-                "e.g. what it printed: evaluate to what you need to know, or enunciate your answer.",
+        "The intent evaluated to nothing, so that nothing of it is perceived, " +
+                "e.g. what it printed: evaluate to what you need to know, or enunciate your answer by a Kotlin intent.",
         "text/plain"
     )
     fun spent(cogitation: Cogitation): Phenomenon.Text {
@@ -128,8 +132,8 @@ internal suspend fun unfold(
             "text/plain"
         )
     }
-    val firstInferred: Cogitation = infer(cognizer, cogitation)
-    val inferred: Cogitation = if (firstInferred.refused) infer(cognizer, firstInferred.discardingRefused()) else firstInferred
+    val firstInferred: Cogitation = infer(cognizer, cogitation, clock)
+    val inferred: Cogitation = if (firstInferred.refused) infer(cognizer, firstInferred.discardingRefused(), clock) else firstInferred
     val phenomena: List<Phenomenon> = inferred.enunciations.last().phenomena
     val inference: Inference? = inferred.enunciations.last().inference
     val intent = phenomena.filterIsInstance<Phenomenon.Intent>().lastOrNull()
@@ -171,7 +175,8 @@ internal suspend fun unfold(
             impeded("Neither an intent nor an answer expressed", recoverable = true)
         }
     } else {
-        val initiated = Clock.System.now()
+        val initiated = clock.now()
+        val executing = TimeSource.Monotonic.markNow()
         (val executedResult = result, val output, val invoked, val created = contents, val requested = skills, val restAsked = rests) = executor.execute(
             intent,
             object : Metacognition by metacognition { override suspend fun cogitation() = inferred },
@@ -180,7 +185,7 @@ internal suspend fun unfold(
             cogitation.constitution,
             cogitation.repl
         )
-        val executed = Clock.System.now()
+        val executed = initiated + executing.elapsedNow()
         contents.keepAll(created)
         // the skills the intent used, responded with their documents, see Agency.use,
         // each preceded by the ones it uses, not used yet, see Skill.uses
@@ -228,13 +233,14 @@ internal suspend fun unfold(
 private const val EXPRESS_AGAIN = ": nothing of it was executed, express it again, in shorter steps, e.g. an intent writing a long file in parts."
 
 /** The [cogitation] followed by the enunciation of self expressing what the [cognizer] inferred from it, under its constitution. */
-private suspend fun infer(cognizer: Cognizer, cogitation: Cogitation): Cogitation {
-    val initiated = Clock.System.now()
+private suspend fun infer(cognizer: Cognizer, cogitation: Cogitation, clock: Clock): Cogitation {
+    val initiated = clock.now()
+    val inferring = TimeSource.Monotonic.markNow()
     (val phenomena, val inference) = cognizer.cognize(cogitation)
     return cogitation + Enunciation(
         actant = Actant.SELF,
         initiated = initiated,
-        finalized = Clock.System.now(),
+        finalized = initiated + inferring.elapsedNow(),
         phenomena = phenomena,
         inference = inference?.copy(constitution = cogitation.constitution.id)
     )

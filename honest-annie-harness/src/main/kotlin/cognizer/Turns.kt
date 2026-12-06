@@ -22,7 +22,6 @@ import com.xemantic.annie.Actant
 import com.xemantic.annie.Cogitation
 import com.xemantic.annie.Contents
 import com.xemantic.annie.Enunciation
-import com.xemantic.annie.Perceiver
 import com.xemantic.annie.Phenomenon
 import com.xemantic.annie.Phenomenon.Monologue
 import com.xemantic.annie.readBytes
@@ -74,7 +73,7 @@ sealed interface Perceived {
         override fun toString(): String = "Document(size=${bytes.size})"
     }
     /**
-     * The result of the tool call expressing the [intent], see [IntentTool]: what its execution enunciated,
+     * The result of the tool call expressing the [intent], see [EnactTool]: what its execution enunciated,
      * always starting the user turn which follows it.
      */
     data class Result(val intent: String, val parts: List<Perceived>) : Perceived
@@ -111,13 +110,13 @@ private val imageMediaTypes = setOf(MediaType.JPEG, MediaType.PNG, MediaType.GIF
  * while data is only marked, an image or a PDF document following its markup as an attachment, in the order of the phenomena:
  * the element of the enunciation is closed by the text following the attachment.
  * The role follows the expression, not the actant:
- * the output an intent enunciates, and the output of an invoked cogitation, are enunciated by [Actant.Type.SELF], yet perceived.
+ * what an intent perceives and retains, and the output of an invoked cogitation, are enunciated by [Actant.Type.SELF], yet perceived.
  * The execution of an intent, expressed as a tool call, is perceived as its [Perceived.Result]:
- * the output the intent enunciated, and the response of the computer to it, see [isExecutionOf],
+ * what the intent perceived and retained, and the response of the computer to it, see [isExecutionOf],
  * followed by the outcomes of the cogitations it invoked, which the cogitation awaits before its next inference,
  * each text of them cut beyond [MAX_RESULT_TEXT_LENGTH] characters, telling how a script reads the rest of it:
  * an outcome perceived after the result, as a text of the user turn, is taken by the model for the words of the user.
- * A text or data not perceived, see [Phenomenon.Text.perceivedBy], is perceived only by its markup, as it is stored, its name included,
+ * A text or data retained, see [Phenomenon.Text.perceived], is perceived only by its markup, as it is stored, its name included,
  * so that the rendering stays the same, cached, once a later intent reads its content.
  *
  * @param contents keeping the content of the texts and data of the cogitation.
@@ -171,11 +170,11 @@ fun <P> Cogitation.toTurns(
                 // a tool call which could not be executed, perceived in the response of the computer to it
                 is Impediment if expressed -> {}
                 else -> {
-                    val text = phenomenon.toText(contents, cut = result != null, enunciationIndex, phenomenonIndex)
+                    val text = phenomenon.toText(contents, cut = result != null, enunciationIndex, phenomenonIndex, enunciation.retainedPath(phenomenon))
                     val perceived = result ?: turns.userParts()
                     perceived.appendText(if (headed) text else "${enunciation.openingTag()}\n$text")
                     headed = true
-                    if (phenomenon is Data && phenomenon.perceivedBy == Perceiver.SELF) contents.readBytes(phenomenon).toAttachment()?.let { perceived += it }
+                    if (phenomenon is Data && phenomenon.perceived) contents.readBytes(phenomenon).toAttachment()?.let { perceived += it }
                     if (result == null) turns.replaceUserParts(perceived)
                 }
             }
@@ -290,23 +289,38 @@ private fun String.xmlEscaped(): String = this
 /**
  * The [text] of this phenomenon of the result of an intent, the one of the [phenomenonIndex] in the enunciation of the [enunciationIndex],
  * cut beyond [MAX_RESULT_TEXT_LENGTH] characters, telling how many more are omitted, and how a Kotlin script reads the rest,
- * by lines, as a cut line is read whole, the ids of intents never being rendered to the model.
+ * by lines, as a cut line is read whole, the ids of intents never being rendered to the model:
+ * by the [retainedPath], when the same text is also retained, see [retainedPath], which needs no skill.
  */
-private fun Phenomenon.Text.cut(text: String, enunciationIndex: Int, phenomenonIndex: Int): String {
+private fun Phenomenon.Text.cut(text: String, enunciationIndex: Int, phenomenonIndex: Int, retainedPath: String?): String {
     if (text.length <= MAX_RESULT_TEXT_LENGTH) return text
     // never between the two code units of a character, e.g. of an emoji: half of it is refused by the model APIs as invalid JSON
     val kept = text.take(if (text[MAX_RESULT_TEXT_LENGTH - 1].isHighSurrogate()) MAX_RESULT_TEXT_LENGTH - 1 else MAX_RESULT_TEXT_LENGTH)
     val line = kept.count { it == '\n' } + 1
-    return kept + "\n… ${text.length - kept.length} more characters omitted, of $lines lines, " +
-            "read by `metacognition.readText(metacognition.cogitation().enunciations[$enunciationIndex].phenomena[$phenomenonIndex], $line..$lines)` in a Kotlin script, " +
-            "once you use the `metacognition` skill"
+    return kept + "\n… ${text.length - kept.length} more characters omitted, of $lines lines, " + if (retainedPath != null) {
+        "read by `agency.readText(\"$retainedPath\", $line..$lines)` in a Kotlin script"
+    } else {
+        "read by `metacognition.readText(metacognition.cogitation().enunciations[$enunciationIndex].phenomena[$phenomenonIndex], $line..$lines)` in a Kotlin script, " +
+                "once you use the `metacognition` skill"
+    }
+}
+
+/**
+ * The path by which `Agency.readText` reads the content of the [phenomenon] of this enunciation, a text perceived whole,
+ * when a text of the same content is retained in it too, e.g. by a cogitation enunciating what it retained: its name,
+ * after the name of the invocation this enunciation is the outcome of, `null` when there is none.
+ */
+private fun Enunciation.retainedPath(phenomenon: Phenomenon): String? {
+    if (phenomenon !is Text || !phenomenon.perceived) return null
+    val retained = phenomena.filterIsInstance<Phenomenon.Text>().firstOrNull { !it.perceived && it.name != null && it.ref == phenomenon.ref } ?: return null
+    return listOfNotNull(invocation, retained.name).joinToString("/")
 }
 
 /** The text of this phenomenon, of a [Text] of the result of an intent [cut], see [Phenomenon.Text.cut]. */
-private fun Phenomenon.toText(contents: Contents, cut: Boolean, enunciationIndex: Int, phenomenonIndex: Int): String = when (this) {
+private fun Phenomenon.toText(contents: Contents, cut: Boolean, enunciationIndex: Int, phenomenonIndex: Int, retainedPath: String? = null): String = when (this) {
     is Intent -> script
-    // only its markup, its content read by a script, see Phenomenon.Text.perceivedBy
-    is Text if perceivedBy != Perceiver.SELF -> buildString {
+    // only its markup, its content read by a script, see Phenomenon.Text.perceived
+    is Text if !perceived -> buildString {
         +"<annie:text"
         appendName(name)
         +" content-type=\"" + contentType.xmlEscaped() + '"'
@@ -314,7 +328,7 @@ private fun Phenomenon.toText(contents: Contents, cut: Boolean, enunciationIndex
         +" lines=\"" + this@toText.lines + '"'
         +" perceived=\"false\"/>"
     }
-    is Text -> contents.readText(this).let { if (cut) cut(it, enunciationIndex, phenomenonIndex) else it }.let { text ->
+    is Text -> contents.readText(this).let { if (cut) cut(it, enunciationIndex, phenomenonIndex, retainedPath) else it }.let { text ->
         buildString {
             +"<annie:text"
             appendName(name)
@@ -328,7 +342,7 @@ private fun Phenomenon.toText(contents: Contents, cut: Boolean, enunciationIndex
         appendName(name)
         +" content-type=\"" + contentType.xmlEscaped() + '"'
         +" size=\"" + size + '"'
-        +(if (perceivedBy == Perceiver.SELF) "/>" else " perceived=\"false\"/>")
+        +(if (perceived) "/>" else " perceived=\"false\"/>")
     }
     is Impediment -> "<annie:impediment>\n$reason\n</annie:impediment>"
     is Monologue -> contents.readText(this)

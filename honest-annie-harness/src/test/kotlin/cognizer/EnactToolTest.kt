@@ -27,14 +27,14 @@ import kotlin.test.Test
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
-class IntentToolTest {
+class EnactToolTest {
 
     private val mapper = ObjectMapper()
 
     @Test
     fun `should describe where to execute, the script, its language and timeout, and the edits applied before it, none required, as the properties of the input`() {
         // when
-        val properties = mapper.valueToTree<JsonNode>(IntentTool.properties)
+        val properties = mapper.valueToTree<JsonNode>(EnactTool.properties)
 
         // then
         assert(properties == mapper.readTree("""
@@ -59,9 +59,21 @@ class IntentToolTest {
     }
 
     @Test
+    fun `should take the name and the description of the tool from the EnactTool, leaving the description out of the properties of its input`() {
+        // when
+        val name = EnactTool.NAME
+        val description = EnactTool.DESCRIPTION
+
+        // then
+        assert(name == "enact")
+        assert(description.startsWith("Enacts your intent: the edits of files, applied first, and a script, "))
+        assert("description" !in EnactTool.properties)
+    }
+
+    @Test
     fun `should list the properties of the input in the order of the execution, the edits applied before the language framing the script`() {
         // when
-        val names = IntentTool.properties.keys.toList()
+        val names = EnactTool.properties.keys.toList()
 
         // then
         assert(names == listOf("repl", "edits", "language", "script", "timeout"))
@@ -79,7 +91,7 @@ class IntentToolTest {
         )
 
         // when
-        val names = IntentTool.input(intent).keys.toList()
+        val names = EnactTool.input(intent).keys.toList()
 
         // then
         assert(names == listOf("repl", "edits", "language", "script", "timeout"))
@@ -88,7 +100,7 @@ class IntentToolTest {
     @Test
     fun `should express intent of the language and timeout of the call`() {
         // when
-        val intent = IntentTool.intent("enact", """{"script": "print(1)", "language": "python", "timeout": 1.5}""")
+        val intent = EnactTool.intent("enact", """{"script": "print(1)", "language": "python", "timeout": 1.5}""")
 
         // then
         assert(intent is Intent
@@ -100,7 +112,7 @@ class IntentToolTest {
     @Test
     fun `should express Kotlin intent of no timeout by default`() {
         // when
-        val intent = IntentTool.intent("enact", """{"script": "6 * 7"}""")
+        val intent = EnactTool.intent("enact", """{"script": "6 * 7"}""")
 
         // then
         assert(intent is Intent && intent.language == Phenomenon.Intent.Language.KOTLIN && intent.timeout == null)
@@ -109,7 +121,7 @@ class IntentToolTest {
     @Test
     fun `should read language of any case, and numbers sent as texts`() {
         // when
-        val intent = IntentTool.intent("enact", """{"script": "ls", "language": "Bash", "timeout": "30"}""")
+        val intent = EnactTool.intent("enact", """{"script": "ls", "language": "Bash", "timeout": "30"}""")
 
         // then
         assert(intent is Intent && intent.language == Phenomenon.Intent.Language.BASH && intent.timeout == 30.seconds)
@@ -118,7 +130,7 @@ class IntentToolTest {
     @Test
     fun `should read script given another name along the language`() {
         // when
-        val intent = IntentTool.intent("enact", """{"code": "print(1)", "language": "python"}""")
+        val intent = EnactTool.intent("enact", """{"code": "print(1)", "language": "python"}""")
 
         // then
         assert(intent is Intent && intent.script == "print(1)" && intent.language == Phenomenon.Intent.Language.PYTHON)
@@ -127,7 +139,7 @@ class IntentToolTest {
     @Test
     fun `should impede call of unknown language, executing nothing`() {
         // when
-        val impediment = IntentTool.intent("enact", """{"script": "puts 42", "language": "ruby"}""")
+        val impediment = EnactTool.intent("enact", """{"script": "puts 42", "language": "ruby"}""")
 
         // then
         assert(impediment == Phenomenon.Impediment(
@@ -138,7 +150,7 @@ class IntentToolTest {
     @Test
     fun `should impede call of timeout which is not a positive number, executing nothing`() {
         // when
-        val timeout = IntentTool.intent("enact", """{"script": "6 * 7", "timeout": "soon"}""")
+        val timeout = EnactTool.intent("enact", """{"script": "6 * 7", "timeout": "soon"}""")
 
         // then
         assert(timeout == Phenomenon.Impediment(
@@ -153,8 +165,8 @@ class IntentToolTest {
         val python = Phenomenon.Intent(language = Phenomenon.Intent.Language.PYTHON, script = "print(1)", timeout = 1500.milliseconds)
 
         // when
-        val kotlinInput = IntentTool.input(kotlin)
-        val pythonInput = IntentTool.input(python)
+        val kotlinInput = EnactTool.input(kotlin)
+        val pythonInput = EnactTool.input(python)
 
         // then
         assert(kotlinInput == mapOf("script" to "6 * 7"))
@@ -164,7 +176,7 @@ class IntentToolTest {
     @Test
     fun `should express intent of the REPL of the call`() {
         // when
-        val intent = IntentTool.intent("enact", """{"repl": " scratch ", "script": "nvidia-smi", "language": "bash"}""")
+        val intent = EnactTool.intent("enact", """{"repl": " scratch ", "script": "nvidia-smi", "language": "bash"}""")
 
         // then
         assert(intent is Intent && intent.repl == "scratch")
@@ -173,7 +185,7 @@ class IntentToolTest {
     @Test
     fun `should impede call of REPL which is not a text, executing nothing`() {
         // when
-        val impediment = IntentTool.intent("enact", """{"repl": 7, "script": "6 * 7"}""")
+        val impediment = EnactTool.intent("enact", """{"repl": 7, "script": "6 * 7"}""")
 
         // then
         assert(impediment == Phenomenon.Impediment(

@@ -36,6 +36,16 @@ and from maps of labels in the agent's own scripts.
 They are not read from booleans standing for labels, nor from judgments made only in a monologue:
 such runs show `-`.
 
+A run of honest-annie also tells **how the cogitations unfolded**:
+the checks of the `honest-annie-evals` module, applied to the recorded cogitations,
+each telling in how many runs it found anything, e.g. an impeded intent, or a large text perceived whole.
+A check is a rate to compare between runs, not a failure of a single one.
+To apply them to any recording:
+
+```shell
+./gradlew -q :honest-annie-evals:checkRecordings -Precordings=<directory> [-Pjson]
+```
+
 ## Reference runs
 
 The runs to compare a change against, with `claude-opus-5-5`:
@@ -134,9 +144,11 @@ and a model may recognize them.
   e.g. one an agent calls from its own scripts to label items for it,
 - the home directory cannot be read, e.g. the shell history or the transcripts of assistants telling earlier results,
   but for what the agent needs to run,
-- the `evals` directory, where the sets and the answers of earlier runs are, cannot be read, but for the recording of the run itself,
-  nor the shared temporary directories, where the agents of earlier runs leave what they fetched,
-  and none of them can be written.
+- the `evals` directory, where the sets and the answers of earlier runs are, cannot be read nor written,
+  but for the recording of the run itself.
+
+The shared temporary directories, e.g. `/tmp`, where the agents of earlier runs leave what they wrote, are not withheld for now:
+an agent writing to a literal `/tmp` path was impeded, which cost more than the leaks matter at the moment.
 
 The endpoint counts the tokens of every request, reported as the tokens **at the endpoint**,
 which include the requests an agent makes from its own scripts, uncounted by its harness.

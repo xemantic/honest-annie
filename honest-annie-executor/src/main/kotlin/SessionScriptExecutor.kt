@@ -23,7 +23,6 @@ import com.xemantic.annie.Cogitation
 import com.xemantic.annie.Constitution
 import com.xemantic.annie.InMemoryContents
 import com.xemantic.annie.Metacognition
-import com.xemantic.annie.Perceiver
 import com.xemantic.annie.ExecutedIntent
 import com.xemantic.annie.Execution
 import com.xemantic.annie.Invocation
@@ -156,18 +155,25 @@ class SessionScriptExecutor(
             collecting.seal()
         }
         val printed = if (interpreter.isInitialized()) interpreter.value.printed() else null
-        // an intent enunciating nothing its cogitation perceives, see Agency.enunciate, addresses it to its invoker, resting its cogitation,
-        // while one impeding, or failing, is perceived by its cogitation, and so are the outcomes of the cogitations it invokes
-        val rests = result is ScriptResult.Value && collecting.invoked.isEmpty()
-                && collecting.output.isNotEmpty() && collecting.output.none { it.perceivedBy == Perceiver.SELF }
-        // the value of the script is enunciated, as the last of its output, to the invoker, named `result`, when the intent rests
-        val enunciated = mutableListOf<Phenomenon>()
-        fun Phenomenon.resulting(): Phenomenon = when {
-            !rests -> this
-            this is Text -> copy(perceivedBy = Perceiver.INVOKER, name = RESULT_NAME)
-            this is Data -> copy(perceivedBy = Perceiver.INVOKER, name = RESULT_NAME)
-            else -> this
+        // the value of the script is perceived by its cogitation, as the last of its output
+        val value: Phenomenon? = (result as? ScriptResult.Value)?.let {
+            when (val value = it.value) {
+                null, Unit -> null
+                // e.g. a lambda the script ends with, declaring it
+                is Function<*> -> null
+                // e.g. an image to see
+                is ByteArray -> contents.data(value, "application/octet-stream")
+                // e.g. `prompts.map { agency.invoke(it, it) }`
+                is Iterable<*> if value.any() && value.all { it == Unit } -> null
+                // as by `agency.perceive(value.toString())`, but for a runaway one
+                else -> contents.text(value.toString().digest(VALUE_OMISSION))
+            }
         }
+        // an intent rests its cogitation only by enunciating, see Agency.enunciate, unless it fails, or impedes, which its cogitation perceives:
+        // what it enunciated, and retained, is then the output of its cogitation, and what it perceived, its value included, perceived by no one, is dropped,
+        // while of an intent going on nothing it enunciated is kept, as it reached no one
+        val rests = result is ScriptResult.Value && collecting.enunciates && collecting.output.none { it is Impediment }
+        val output = if (rests) collecting.answer.toList() else collecting.output + listOfNotNull(value)
         val phenomena = buildList {
             printed?.let { add(contents.text("Printed by Python:\n${it.digest("")}", "text/plain")) }
             addAll(
@@ -175,17 +181,6 @@ class SessionScriptExecutor(
                     null -> listOf(Phenomenon.Impediment(timedOut(timeout!!)))
                     is ScriptResult.Error -> listOf(Phenomenon.Impediment(result.message.digest().hinted()))
                     is ScriptResult.Value -> listOfNotNull(
-                        when (val value = result.value) {
-                            null, Unit -> null
-                            // e.g. a lambda the script ends with, declaring it
-                            is Function<*> -> null
-                            // e.g. an image to see
-                            is ByteArray -> contents.data(value, "application/octet-stream")
-                            // e.g. `prompts.map { agency.invoke(it, it) }`
-                            is Iterable<*> if value.any() && value.all { it == Unit } -> null
-                            // as by `agency.enunciate(value.toString())`, but for a runaway one
-                            else -> contents.text(value.toString().digest(VALUE_OMISSION))
-                        }?.let { value -> null.also { enunciated += value.resulting() } },
                         result.resolvedVersions.takeIf { it.isNotEmpty() }?.let { versions ->
                             contents.text(
                                 versions.entries.joinToString(prefix = "Resolved dependency versions: ") { (dependency, version) ->
@@ -198,12 +193,11 @@ class SessionScriptExecutor(
                 })
         }
         // an intent of which nothing would be perceived, e.g. only what it printed, is told so
-        val unheard = result is ScriptResult.Value && phenomena.isEmpty() && enunciated.isEmpty()
-                && collecting.output.isEmpty() && collecting.invoked.isEmpty() && collecting.using.isEmpty()
-        if (unheard) enunciated += contents.text(NO_ENUNCIATIONS)
+        val unheard = result is ScriptResult.Value && phenomena.isEmpty() && output.isEmpty()
+                && collecting.invoked.isEmpty() && collecting.using.isEmpty()
         return ExecutedIntent(
             result = phenomena,
-            output = collecting.output.toList() + enunciated,
+            output = if (unheard) listOf(contents.text(NOTHING_PERCEIVED)) else output,
             invoked = collecting.invoked.toList(),
             skills = collecting.using.toList(),
             rests = rests
@@ -460,15 +454,12 @@ internal const val UNSUPPORTED_ESCAPE_HINT: String =
         "write the command in a multi-dollar raw string, like `agency.bash(${'$'}${'$'}\"\"\"grep -n 'a\\|b' f\"\"\")`, " +
         "where a backslash is itself, and only `${'$'}${'$'}` interpolates."
 
-/** The name of the value of an intent which rests its cogitation, read by its invoker, see [Agency.readText]. */
-internal const val RESULT_NAME: String = "result"
-
-/** Enunciated for a Kotlin intent evaluating to nothing, which enunciated, impeded, invoked and used nothing, so that its cognizer perceives it. */
-internal const val NO_ENUNCIATIONS: String = "No enunciations"
+/** Perceived of a Kotlin intent evaluating to nothing, which perceived, retained, enunciated, impeded, invoked and used nothing, so that its cognizer perceives it. */
+internal const val NOTHING_PERCEIVED: String = "Nothing perceived"
 
 /**
  * The agency of an intent, keeping what the intent invokes as its [invoked] cogitations,
- * and what it enunciates as its [output], within the cogitation of the intent, and acting on the computer of the [executor] itself:
+ * what it perceives and retains as its [output], and what it enunciates as its [answer], within the cogitation of the intent, and acting on the computer of the [executor] itself:
  * its processes, and the declarations of its [introspector].
  * Sealed once the intent is executed, so that a thread or a coroutine the intent left running
  * acts no more on the computer, as the host no longer awaits it.
@@ -501,7 +492,15 @@ private class ExecutorAgency(
 
     val invoked = CopyOnWriteArrayList<Invocation>()
 
+    /** What the intent perceives, retains, and impedes with, in their order: perceived by its cogitation, unless the intent rests it. */
     val output = CopyOnWriteArrayList<Phenomenon>()
+
+    /** What the intent enunciates, and retains, in their order: the output of its cogitation, once the intent rests it. */
+    val answer = CopyOnWriteArrayList<Phenomenon>()
+
+    /** Whether the intent enunciates, resting its cogitation, see [enunciate]. */
+    @Volatile
+    var enunciates = false
 
     /** The skills the intent uses, in their order, see [use]. */
     val using = CopyOnWriteArrayList<String>()
@@ -518,7 +517,7 @@ private class ExecutorAgency(
     // their documents responded by the harness
     override suspend fun use(vararg skills: String) {
         checkNotSealed()
-        checkNotAnswered("use a skill")
+        checkNotEnunciating("use a skill")
         checkCanUse(skills.toList())
         using += skills
     }
@@ -534,7 +533,7 @@ private class ExecutorAgency(
         use: List<String>
     ) {
         checkNotSealed()
-        checkNotAnswered("invoke")
+        checkNotEnunciating("invoke")
         require(name.isNotBlank()) { "An invocation needs a name, telling its outcome" }
         require(invoked.none { it.name == name }) { "The invocation $name is already made by this intent: give each invocation a name of its own" }
         // the host refuses them too, as it knows the skills of the cogitation
@@ -543,40 +542,61 @@ private class ExecutorAgency(
     }
 
     // refused once sealed, as the output of the intent is already returned to the harness
-    override suspend fun enunciate(text: String, contentType: String, perceivedBy: Perceiver, name: String?) {
+    override suspend fun perceive(text: String, contentType: String) {
         checkNotSealed()
-        checkEnunciated(perceivedBy, name)
-        output += contents.text(text, contentType).copy(perceivedBy = perceivedBy, name = name)
+        output += contents.text(text, contentType)
     }
 
-    override suspend fun enunciate(bytes: ByteArray, contentType: String, perceivedBy: Perceiver, name: String?) {
+    override suspend fun perceive(bytes: ByteArray, contentType: String) {
         checkNotSealed()
-        checkEnunciated(perceivedBy, name)
-        output += contents.data(bytes, contentType).copy(perceivedBy = perceivedBy, name = name)
+        output += contents.data(bytes, contentType)
     }
 
-    /** What is enunciated to the invoker is lost unless the intent rests, which one going on never does: refused, rather than dropped. */
-    private fun checkNotAnswered(going: String) {
-        check(output.none { it.perceivedBy == Perceiver.INVOKER }) {
-            "What is enunciated to the invoker rests your cogitation: the intent cannot also $going"
-        }
+    override suspend fun retain(name: String, text: String, contentType: String) {
+        checkNotSealed()
+        checkCanRetain(name)
+        retained(contents.text(text, contentType).copy(perceived = false, name = name))
     }
 
-    /**
-     * A text or data perceived by none is read only by its name, which tells it among the output,
-     * and one perceived by the invoker is enunciated only by an intent which rests, see [checkNotAnswered].
-     */
-    private fun checkEnunciated(perceivedBy: Perceiver, name: String?) {
-        require(perceivedBy != Perceiver.NONE || name != null) { "What is enunciated perceived by none needs a name, by which scripts read it" }
-        when (perceivedBy) {
-            Perceiver.SELF -> checkNotAnswered("enunciate to yourself")
-            Perceiver.INVOKER -> check(output.none { it.perceivedBy == Perceiver.SELF } && invoked.isEmpty() && using.isEmpty()) {
-                "What is enunciated to the invoker rests your cogitation: the intent cannot also enunciate to yourself, invoke, or use a skill"
-            }
-            Perceiver.NONE -> {}
-        }
-        require(name != RESULT_NAME) { "The name $RESULT_NAME is kept for the value of the intent: give it another name" }
-        require(name == null || output.none { it.name == name }) { "The name $name is already enunciated by this intent: give each a name of its own" }
+    override suspend fun retain(name: String, bytes: ByteArray, contentType: String) {
+        checkNotSealed()
+        checkCanRetain(name)
+        retained(contents.data(bytes, contentType).copy(perceived = false, name = name))
+    }
+
+    /** Retained, the [phenomenon] is perceived as its markup by the cogitation of the intent, or by its invoker, once the intent rests it. */
+    private fun retained(phenomenon: Phenomenon) {
+        output += phenomenon
+        answer += phenomenon
+    }
+
+    /** What is retained is read only by its name, which tells it among what the intent retains. */
+    private fun checkCanRetain(name: String) {
+        require(name.isNotBlank()) { "What is retained needs a name, by which scripts read it" }
+        require(output.none { it.name == name }) { "The name $name is already retained by this intent: give each a name of its own" }
+    }
+
+    override suspend fun enunciate(text: String, contentType: String) {
+        checkNotSealed()
+        checkCanEnunciate()
+        answer += contents.text(text, contentType)
+        enunciates = true
+    }
+
+    override suspend fun enunciate(bytes: ByteArray, contentType: String) {
+        checkNotSealed()
+        checkCanEnunciate()
+        answer += contents.data(bytes, contentType)
+        enunciates = true
+    }
+
+    /** What is enunciated is lost unless the intent rests, which one invoking, or using a skill, never does: refused, rather than dropped. */
+    private fun checkCanEnunciate() {
+        check(invoked.isEmpty() && using.isEmpty()) { enunciatingRests(if (invoked.isNotEmpty()) "invoke" else "use a skill") }
+    }
+
+    private fun checkNotEnunciating(going: String) {
+        check(!enunciates) { enunciatingRests(going) }
     }
 
     // perceived by the cogitation, which never rests by an intent impeding
@@ -613,45 +633,67 @@ private class ExecutorAgency(
         metacognition.readBytes(enunciated(path))
 
     /**
-     * The text or data of the [path]: the last one of this name the cogitation itself enunciated,
+     * The text or data of the [path]: the last one of this name the cogitation itself retained,
      * or, of a path `invocation/name`, the one of the name in the last outcome of the invocation, enunciated in the cogitation once every cogitation an intent invoked rests,
      * the invocation being a path itself, e.g. `middle/leaf`, when its outcome was forwarded by the cogitation invoking it.
+     * A path the cogitation has nothing of is read the same way from the cogitations invoking it, the nearest first,
+     * so that an invoker hands data to the cogitations it invokes by retaining it, and naming it in their prompt.
      */
     private suspend fun enunciated(path: String): Phenomenon {
-        val enunciations = metacognition.cogitation().enunciations
-        if ('/' !in path) {
-            val named = enunciations.filter { it.invocation == null }.flatMap { it.phenomena }.filter { it.name != null }
-            return checkNotNull(named.lastOrNull { it.name == path }) {
-                "Nothing named $path is enunciated by this cogitation, but: ${named.mapNotNull { it.name }.distinct().joinToString().ifEmpty { "nothing named" }}: " +
-                        "what an invoked cogitation enunciated is read by the name of its invocation too, e.g. `invocation/$path`"
-            }
-        }
-        val invocation = path.substringBeforeLast('/')
-        val name = path.substringAfterLast('/')
+        val invocation = path.substringBeforeLast('/', "")
         check(invoked.none { it.name == invocation }) {
             "The cogitation $invocation invoked by this intent unfolds once this intent is executed: read its outcome in a later intent"
         }
-        val outcomes = enunciations.filter { it.invocation != null }
+        val own = metacognition.cogitation()
+        own.enunciated(path)?.let { return it }
+        // none of an independent cogitation, which perceives nothing of its invoker
+        val invokers = metacognition.ancestorCogitations().asReversed()
+        invokers.firstNotNullOfOrNull { it.enunciated(path) }?.let { return it }
+        val name = path.substringAfterLast('/')
+        val told = { names: List<String> -> names.distinct().joinToString().ifEmpty { "nothing named" } }
+        if (invocation.isEmpty()) {
+            val byInvokers = if (invokers.isEmpty()) "" else ", nor by its invokers, but: ${told(invokers.asReversed().flatMap { it.retainedNames })}"
+            error(
+                "Nothing named $path is retained by this cogitation, but: ${told(own.retainedNames)}$byInvokers: " +
+                        "what an invoked cogitation retained is read by the name of its invocation too, e.g. `invocation/$path`"
+            )
+        }
+        val outcomes = own.enunciations.filter { it.invocation != null }
         val outcome = checkNotNull(outcomes.lastOrNull { it.invocation == invocation }) {
             "No outcome of the invocation $invocation in this cogitation, but of: ${outcomes.mapNotNull { it.invocation }.distinct().joinToString().ifEmpty { "none" }}"
         }
-        return checkNotNull(outcome.phenomena.lastOrNull { it.name == name }) {
-            val impediments = outcome.phenomena.filterIsInstance<Phenomenon.Impediment>().joinToString("; ") { it.reason }
+        val impediments = outcome.phenomena.filterIsInstance<Phenomenon.Impediment>().joinToString("; ") { it.reason }
+        error(
             "No $name in the outcome of the invocation $invocation, but: ${outcome.phenomena.mapNotNull { it.name }.joinToString().ifEmpty { "nothing named" }}" +
                     (if (impediments.isEmpty()) "" else ", impeded: $impediments")
-        }
+        )
     }
 
 }
 
-/** Who perceives this phenomenon whole, see [Agency.enunciate]: its cogitation, unless it is a text or data enunciated otherwise. */
-private val Phenomenon.perceivedBy: Perceiver get() = when (this) {
-    is Text -> perceivedBy
-    is Data -> perceivedBy
-    else -> Perceiver.SELF
+/** The names of what this cogitation itself retained, or was given named, in their order. */
+private val Cogitation.retainedNames: List<String>
+    get() = enunciations.filter { it.invocation == null }.flatMap { it.phenomena }.mapNotNull { it.name }
+
+/** The text or data of the [path] in this cogitation, see [ExecutorAgency.enunciated], `null` when it has none. */
+private fun Cogitation.enunciated(path: String): Phenomenon? {
+    val name = path.substringAfterLast('/')
+    val within = if ('/' in path) {
+        val invocation = path.substringBeforeLast('/')
+        enunciations.lastOrNull { it.invocation == invocation }?.phenomena.orEmpty()
+    } else enunciations.filter { it.invocation == null }.flatMap { it.phenomena }
+    return within.lastOrNull { it.name == name }
 }
 
-/** The name of this text or data, see [Agency.enunciate], `null` for any other phenomenon. */
+/**
+ * The refusal of an intent enunciating, which rests its cogitation, see [Agency.enunciate], yet [going] on, e.g. `invoke`:
+ * it tells what the cognizer likely meant, a note to itself, which an enunciation resting the cogitation would turn into its answer.
+ */
+private fun enunciatingRests(going: String) =
+    "An intent enunciating rests your cogitation, what it enunciated being your answer: it cannot also $going. " +
+            "To tell yourself something while going on, use agency.perceive, and enunciate your answer in a later intent."
+
+/** The name of this text or data, see [Agency.retain], `null` for any other phenomenon. */
 private val Phenomenon.name: String? get() = when (this) {
     is Text -> name
     is Data -> name
@@ -720,11 +762,17 @@ internal class SwitchedAgency(
         use: List<String>
     ) = current.invoke(name, prompt, constitution, computer, repl, independent, skills, use)
 
-    override suspend fun enunciate(text: String, contentType: String, perceivedBy: Perceiver, name: String?) =
-        current.enunciate(text, contentType, perceivedBy, name)
+    override suspend fun perceive(text: String, contentType: String) = current.perceive(text, contentType)
 
-    override suspend fun enunciate(bytes: ByteArray, contentType: String, perceivedBy: Perceiver, name: String?) =
-        current.enunciate(bytes, contentType, perceivedBy, name)
+    override suspend fun perceive(bytes: ByteArray, contentType: String) = current.perceive(bytes, contentType)
+
+    override suspend fun retain(name: String, text: String, contentType: String) = current.retain(name, text, contentType)
+
+    override suspend fun retain(name: String, bytes: ByteArray, contentType: String) = current.retain(name, bytes, contentType)
+
+    override suspend fun enunciate(text: String, contentType: String) = current.enunciate(text, contentType)
+
+    override suspend fun enunciate(bytes: ByteArray, contentType: String) = current.enunciate(bytes, contentType)
 
     override suspend fun impede(reason: String) = current.impede(reason)
 

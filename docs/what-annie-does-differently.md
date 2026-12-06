@@ -85,7 +85,7 @@ They never enter the context of the invoking cogitation, which perceives only wh
 
 **Step 3: twelve cogitations judge, each in one inference.**
 An invoked cogitation is Annie again, under the same constitution, with the part as its task.
-It answers with one script, which *enunciates* a line per review, and rests:
+It answers with one script, which *retains* a line per review, and *enunciates* that it did, which rests it:
 
 ```kotlin
 val s = """440: negative
@@ -93,14 +93,14 @@ val s = """440: negative
 442: positive
 …
 659: positive"""
-agency.enunciate(s, "text/plain", perceived = false, name = "answer")
-agency.rest()
+agency.retain("answer", s, "text/plain")
+agency.enunciate("Judged 220 reviews, retained as answer")
 ```
 
 The twelve unfold concurrently, in 5 to 9 seconds each, about 17K tokens each, of which about 8K are the constitution, read from the cache.
 
 **Step 4: count.**
-The judgments are enunciated with `perceived = false`:
+The judgments are retained, not perceived:
 the invoking cogitation perceives that an `answer` of each part exists, not its 220 lines.
 It reads them where they are useful, in a script:
 
@@ -161,11 +161,11 @@ The form the task asks for, and nothing after it.
    A benchmark, like a program, reads an answer by its form, and an explanation following it is read as part of it.
 
 7. **Ending is explicit.**
-   A cogitation rests only once an intent calls `agency.rest()`, or an inference calls no tool.
+   A cogitation rests only once an intent calls `agency.enunciate`, or an inference calls no tool.
    What that last intent enunciates is the answer its invoker gets.
 
 The wording quoted is of [claude-sonnet.md](../honest-annie-api/src/constitutions/anthropic/claude-sonnet.md),
-the mechanisms are of [Agency.kt](../honest-annie-api/src/commonMain/kotlin/Agency.kt): `invoke`, `enunciate`, `readText`, `rest`.
+the mechanisms are of [Agency.kt](../honest-annie-api/src/commonMain/kotlin/Agency.kt): `invoke`, `retain`, `enunciate`, `readText`.
 
 ## What does not differ
 

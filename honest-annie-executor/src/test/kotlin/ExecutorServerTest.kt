@@ -144,11 +144,11 @@ class ExecutorServerTest {
     }
 
     @Test
-    fun `should respond with the result of the intent and what it enunciated`() = serving {
+    fun `should respond with the result of the intent and what it perceived`() = serving {
         // when
         send(execute("request-1", $$"""
-            agency.enunciate("first")
-            agency.enunciate(byteArrayOf(4, 2), "image/png")
+            agency.perceive("first")
+            agency.perceive(byteArrayOf(4, 2), "image/png")
             agency.impede("stuck")
             agency.invoke("Count", "Count", agency.constitution.altered("Be brief", "Briefer counting"))
             "${metacognition.cogitation().depth} ${metacognition.cogitation().constitution.text}"
@@ -247,7 +247,7 @@ class ExecutorServerTest {
         val other = receive()
 
         // then
-        assert(declared == executed("request-1", "No enunciations"))
+        assert(declared == executed("request-1", "Nothing perceived"))
         assert(same == executed("request-2", "42"))
         assert(other is ExecutorResponse.Executed && other.result.single() is Impediment)
     }

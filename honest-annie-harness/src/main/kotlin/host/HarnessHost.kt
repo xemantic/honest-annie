@@ -38,6 +38,7 @@ import com.xemantic.annie.Phenomenon
 import com.xemantic.annie.ScriptExecutor
 import com.xemantic.annie.computer.ComputerProvider
 import com.xemantic.annie.harness.cognizer.Cognizer
+import com.xemantic.annie.harness.cognizer.Exchanges
 import com.xemantic.annie.randomId
 import com.xemantic.annie.readBytes
 import com.xemantic.annie.readText
@@ -56,6 +57,7 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Instant
+import kotlin.time.TimeSource
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.SendChannel
@@ -123,6 +125,8 @@ const val COMPUTERS_PLACEHOLDER: String = "{{computers}}"
  * the ones of a cogitation given to [cognize], and the ones the [cognizer] expresses, are kept by it too.
  * @param skills the skills a cogitation can use, see [Agency.use], of the ones of its [Cogitation.skills],
  * told to the cognizer in the constitution, by its `{{skills}}`.
+ * @param clock telling the moments the enunciations are initiated, and the time limit is counted from: the time an inference
+ * or an intent takes is measured apart from it, as it may step back meanwhile, e.g. adjusted by the system.
  * @param constitutions keeping every constitution the cogitations unfold under, see [Metacognition.constitutions]:
  * the one of a cogitation given to [cognize], and every one the cogitations invoke another one under, see [constitutionOf].
  */
@@ -136,7 +140,8 @@ class HarnessHost(
     private val computers: ComputerProvider,
     val contents: Contents = InMemoryContents(),
     private val skills: List<Skill> = annieSkills,
-    private val constitutions: ConstitutionStore = InMemoryConstitutionStore()
+    private val constitutions: ConstitutionStore = InMemoryConstitutionStore(),
+    private val clock: Clock = Clock.System
 ) {
 
     private val computerTypes: List<String> get() = computers.types
@@ -204,7 +209,7 @@ class HarnessHost(
             rested = rested,
             queue = queue,
             spent = AtomicLong(),
-            started = Clock.System.now(),
+            started = clock.now(),
             handler = CoroutineExceptionHandler { _, e -> rested.completeExceptionally(e) },
             computers = Computers(computers, contents).apply { start(told.computer) }
         )
@@ -245,7 +250,7 @@ class HarnessHost(
         val runtime = runtimes.getValue(id)
         runtime.mutex.withLock {
             var unfolding = checkNotNull(store.load(id)) { "No unfolding $id" }
-            if (timeLimit != null && Clock.System.now() >= runtime.started + timeLimit) {
+            if (timeLimit != null && clock.now() >= runtime.started + timeLimit) {
                 impede(unfolding, runtime, "Time limit of $timeLimit passed")
                 return
             }
@@ -257,7 +262,7 @@ class HarnessHost(
             }
             val cogitation = unfolding.cogitation
             logger.info { "[$id] Unfolding ${cogitation.enunciations.size} enunciation(s)" }
-            val started = Clock.System.now()
+            val started = clock.now()
             val metacognition = HostedMetacognition(
                 unfolding = unfolding,
                 parent = unfolding.parent?.takeUnless { unfolding.invocation?.independent == true }
@@ -280,7 +285,7 @@ class HarnessHost(
                     }
             }
             val failure = try {
-                val unfoldedCogitation = unfold(recordingCognizer(id, runtime), executor, metacognition, contents, skills) {
+                val unfoldedCogitation = unfold(recordingCognizer(id, runtime), executor, metacognition, contents, skills, clock) {
                     Allowance(tokens = tokenBudget, spentTokens = runtime.spent.get(), time = timeLimit, started = runtime.started)
                 }
                 unfolding = unfolding.copy(
@@ -291,10 +296,12 @@ class HarnessHost(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                // e.g. an inference failing: the cogitation rests, telling why, rather than failing its whole tree
+                // e.g. an inference failing: the cogitation rests, telling why, rather than failing its whole tree,
+                // logged with its stack trace, which the impediment does not carry
+                logger.warn(e) { "[$id] Harness failed to unfold the cogitation" }
                 "Harness failed to unfold the cogitation:\n${e.described()}"
             }
-            logger.debug { "[$id] Unfolded in ${Clock.System.now() - started}" }
+            logger.debug { "[$id] Unfolded in ${clock.now() - started}" }
             val unfolded = unfolding.cogitation.enunciations.drop(cogitation.enunciations.size)
             val discarded = inferred.filter { inference ->
                 unfolded.none { it.phenomena == inference.phenomena && it.inference == inference.inference }
@@ -468,7 +475,7 @@ class HarnessHost(
         require(alters == null || constitutions.load(alters) != null) {
             "The constitution $alters, which the constitution ${given.id} alters, is not kept by the host"
         }
-        return constitutions.keep(given.copy(created = Clock.System.now())).also {
+        return constitutions.keep(given.copy(created = clock.now())).also {
             logger.info { "[${unfolding.id}] Kept constitution ${it.id} of invocation ${invocation.id}, altering ${it.alters}" }
         } to null
     }
@@ -492,7 +499,7 @@ class HarnessHost(
         val enunciations = extra?.let(::listOf) ?: unfolding.cogitation.outputEnunciations
         val output = extra?.phenomena ?: unfolding.cogitation.output
         logger.info {
-            "[${unfolding.id}] Rested after ${Clock.System.now() - unfolding.initiated}, " +
+            "[${unfolding.id}] Rested after ${clock.now() - unfolding.initiated}, " +
                     "${unfolding.cogitation.enunciations.size} enunciation(s), output: ${output.kinds()}"
         }
         runtime.invoked.forEach { it.job.cancel() }
@@ -503,12 +510,14 @@ class HarnessHost(
             logger.info { "[${unfolding.id}] Stopping computer ${computer.id} of type ${computer.type}" }
             runtime.computers.stop(computer)
         }
-        val now = Clock.System.now()
+        val now = clock.now()
         if (parent == null || invocation == null) {
+            val initiated = enunciations.firstOrNull()?.initiated ?: now
             runtime.rested.complete(Enunciation(
                 actant = Actant.SELF,
-                initiated = enunciations.firstOrNull()?.initiated ?: now,
-                finalized = now,
+                initiated = initiated,
+                // never before it was initiated, though the clock stepped back since
+                finalized = maxOf(now, initiated),
                 phenomena = output,
                 rests = true
             ))
@@ -517,7 +526,7 @@ class HarnessHost(
         respond(parent, Enunciation(
             actant = Actant.SELF,
             initiated = unfolding.initiated,
-            finalized = now,
+            finalized = maxOf(now, unfolding.initiated),
             respondsTo = invocation.id,
             phenomena = output,
             invocation = invocation.name
@@ -567,24 +576,29 @@ class HarnessHost(
     ) = Cognizer { cogitation ->
         runtime.recorder?.record(cogitation)
         logger.info { "[$id] Inferring from ${cogitation.enunciations.size} enunciation(s)" }
-        val initiated = Clock.System.now()
+        val initiated = clock.now()
+        val inferring = TimeSource.Monotonic.markNow()
+        val recorder = runtime.recorder
         try {
-            cognizer.cognize(cogitation)
+            if (recorder == null) cognizer.cognize(cogitation) else {
+                // what the cognizer exchanges with the API of its model is recorded next to the cogitation
+                withContext(Exchanges(recorder::request)) { cognizer.cognize(cogitation) }
+            }
         } catch (e: Exception) {
-            logger.warn(e) { "[$id] Inference failed after ${Clock.System.now() - initiated}" }
+            logger.warn(e) { "[$id] Inference failed after ${inferring.elapsedNow()}" }
             throw e
         }.also { (phenomena, inference) ->
             inference?.let { runtime.spent.addAndGet(it.total) }
             runtime.inferred += Enunciation(
                 actant = Actant.SELF,
                 initiated = initiated,
-                finalized = Clock.System.now(),
+                finalized = initiated + inferring.elapsedNow(),
                 phenomena = phenomena,
                 // stamped as the harness stamps it, so that an enunciated inference is told apart from a discarded one
                 inference = inference?.copy(constitution = cogitation.constitution.id)
             )
             logger.info {
-                "[$id] Inferred in ${Clock.System.now() - initiated}: ${phenomena.kinds()}" +
+                "[$id] Inferred in ${inferring.elapsedNow()}: ${phenomena.kinds()}" +
                         (inference?.let { ", by ${it.model} of ${it.provider}: ${it.tokensDescription()}${it.stopDescription()}" } ?: "")
             }
         }

@@ -260,6 +260,8 @@ Today, Honest Annie is a research prototype to be run only on a machine dedicate
 What already bounds it:
 `ANNIE_TOKEN_BUDGET` caps the tokens a whole tree of cogitations may spend, impeding it once spent,
 `ANNIE_TIME_LIMIT` caps the seconds it may unfold, likewise,
+`ANNIE_INFERENCE_TIME_LIMIT` caps the seconds a single inference may take, 600 by default,
+an inference never answered being cancelled and inferred again, once, before its cogitation rests impeded,
 `ANNIE_PARALLELISM` caps how many of them step at a time,
 a process started by an intent is destroyed, together with its descendants, when its timeout elapses,
 and every Kotlin intent is compiled, so it is analysed before it is executed, which a Python or bash one is not.
@@ -361,6 +363,7 @@ or by any OpenAI-compatible endpoint set as `OPENAI_BASE_URL`, the `/v1` suffix 
 Cogitations are recorded in `ANNIE_COGITATIONS_DIR` (`cogitations` by default),
 each with the tokens of its inferences in `inferences.json`,
 and their cost in US dollars at list prices, when [Pricing.kt](honest-annie-harness/src/main/kotlin/Pricing.kt) knows the prices of the model,
+next to the exact JSON of each request sent to the API of Claude, and of its response, in the `exchanges` subfolder of each cogitation, e.g. `exchanges/002-request.json` and `exchanges/002-response.json`,
 and unfolded by the harness of [Harness.kt](honest-annie-harness/src/main/kotlin/Harness.kt), compiled into honest-annie,
 whose source is the document of the `harness` skill.
 When `ANNIE_TOKEN_BUDGET` is set, the cogitation and the ones it invokes spend at most that many tokens,

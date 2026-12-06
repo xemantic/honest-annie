@@ -32,7 +32,7 @@ class ConstitutionTest {
         val loaded = defaultConstitution
 
         // then
-        assert(loaded.startsWith("# The constitution of honest-annie\n\n## Your identity\n"))
+        assert(loaded.startsWith("# The constitution of honest-annie\n\n## Your stance\n"))
         assert("interface Agency" in loaded)
         assert("{{api}}" !in loaded)
         // the skills are documented by their documents, listed by the host for each cogitation
@@ -50,7 +50,7 @@ class ConstitutionTest {
 
         // then
         assert(loaded != defaultConstitution)
-        assert(loaded.startsWith("# The constitution of honest-annie\n\n## Your identity\n"))
+        assert(loaded.startsWith("# The constitution of honest-annie\n\n## Your stance\n"))
         assert("\n## Enacting intents\n" in loaded && "\n## Recursive cognition\n" in loaded && "\n## Being a DeepSeek\n" in loaded)
         assert("interface Agency" in loaded)
         assert("{{api}}" !in loaded)
@@ -79,8 +79,8 @@ class ConstitutionTest {
         // then
         assert(loaded == defaultConstitution)
         assert(loaded != constitution(model = "deepseek-v4_1-flash"))
-        assert(loaded.startsWith("# The constitution of honest-annie\n\n## Your identity\n"))
-        assert("\n## Judgment and computation\n" in loaded && "\n## Being a " !in loaded)
+        assert(loaded.startsWith("# The constitution of honest-annie\n\n## Your stance\n"))
+        assert("\n## Skills\n" in loaded && "\n## Being a " !in loaded)
         assert("interface Agency" in loaded)
         assert("{{api}}" !in loaded)
         // the skills are documented by their documents, listed by the host for each cogitation
@@ -108,7 +108,7 @@ class ConstitutionTest {
         // then
         assert(constitutions.values.all { it == kimi })
         assert(kimi != defaultConstitution)
-        assert(kimi.startsWith("# The constitution of honest-annie\n\n## Your identity\n"))
+        assert(kimi.startsWith("# The constitution of honest-annie\n\n## Your stance\n"))
         assert("{{api}}" !in kimi)
         // the source of the harness, compiled into honest-annie, is the document of the harness skill, not part of the constitution
         assert("internal suspend fun unfold(" !in kimi && "{{harness}}" !in kimi && "\n## Harness\n" !in kimi && "\n## Being a Kimi\n\n" in kimi)
@@ -170,7 +170,7 @@ class ConstitutionTest {
     @Test
     fun `should load the default constitution for a model without one of its own`() {
         // when
-        val loaded = constitution(model = "claude-opus-5-5")
+        val loaded = constitution(model = "claude-fable-5-2")
 
         // then
         assert(loaded == defaultConstitution)

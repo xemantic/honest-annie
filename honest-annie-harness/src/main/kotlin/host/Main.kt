@@ -31,9 +31,11 @@ import com.xemantic.annie.InMemoryContents
 import com.xemantic.annie.readText
 import com.xemantic.annie.text
 import com.xemantic.annie.computer.local.LocalComputerProvider
+import com.xemantic.annie.Contents
 import com.xemantic.annie.Enunciation
 import com.xemantic.annie.Phenomenon
 import com.xemantic.annie.harness.cognizer.Cognizer
+import com.xemantic.annie.harness.cognizer.limited
 import com.xemantic.annie.harness.cognizer.Effort
 import com.xemantic.annie.harness.cognizer.MonologueVisibility
 import com.xemantic.annie.harness.cognizer.claude.ClaudeInference
@@ -45,6 +47,7 @@ import com.xemantic.annie.harness.constitution
 import kotlin.io.path.Path
 import kotlinx.coroutines.runBlocking
 import kotlin.system.exitProcess
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -57,7 +60,7 @@ import kotlin.time.Duration.Companion.seconds
  * `constitutions` of the `ANNIE_COGITATIONS_DIR` by default, see [FileConstitutionStore], e.g. to be shared by many runs.
  *
  * Cogitations are recorded in `ANNIE_COGITATIONS_DIR`, `cogitations` by default, and unfolded
- * spending at most `ANNIE_TOKEN_BUDGET` tokens within `ANNIE_TIME_LIMIT` seconds, and stepping at most `ANNIE_PARALLELISM` cogitations
+ * spending at most `ANNIE_TOKEN_BUDGET` tokens within `ANNIE_TIME_LIMIT` seconds, each inference answering within `ANNIE_INFERENCE_TIME_LIMIT` seconds, and stepping at most `ANNIE_PARALLELISM` cogitations
  * at a time, when set, see [HarnessHost].
  * The cogitations may start computers of the `ANNIE_COMPUTER_TYPES`, separated by commas, `default` when not set,
  * the root one running on a computer of the first of them, see [Computer],
@@ -80,6 +83,8 @@ fun main(args: Array<String>) {
     val constitutionsDir = System.getenv("ANNIE_CONSTITUTIONS_DIR")?.let { Path(it) } ?: cogitationsDir.resolve("constitutions")
     val tokenBudget = System.getenv("ANNIE_TOKEN_BUDGET")?.toLong()
     val timeLimit = System.getenv("ANNIE_TIME_LIMIT")?.toLong()?.seconds
+    // long enough for the longest monologue of a model, the response not being streamed, and short enough to tell a request never answered
+    val inferenceTimeLimit = System.getenv("ANNIE_INFERENCE_TIME_LIMIT")?.toLong()?.seconds ?: 10.minutes
     val parallelism = System.getenv("ANNIE_PARALLELISM")?.toInt()
     val computerTypes = System.getenv("ANNIE_COMPUTER_TYPES")?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }
         ?.ifEmpty { null } ?: listOf("default")
@@ -145,7 +150,7 @@ fun main(args: Array<String>) {
     val impeded = client.use { LocalComputerProvider(computerTypes).use { computers ->
         runBlocking {
             val output = HarnessHost(
-                cognizer, recordingDir = cogitationsDir, tokenBudget = tokenBudget, timeLimit = timeLimit, parallelism = parallelism,
+                cognizer.limited(inferenceTimeLimit), recordingDir = cogitationsDir, tokenBudget = tokenBudget, timeLimit = timeLimit, parallelism = parallelism,
                 computers = computers, contents = contents, constitutions = FileConstitutionStore(constitutionsDir)
             ).cognize(Cogitation(
                 constitution = Constitution(constitution(model, constitutionFile), model),
@@ -160,14 +165,18 @@ fun main(args: Array<String>) {
                     args.firstOrNull() ?: "What's fibonacci number 45"
                 )))
             )))
-            // the texts printed with their content, as the evals read them, e.g. `Text(text=…, contentType=…)`
-            println(output.toString().let { printed ->
-                output.phenomena.filterIsInstance<Phenomenon.Text>().fold(printed) { printed, text ->
-                    printed.replace(text.toString(), "Text(text=${contents.readText(text)}, contentType=${text.contentType})")
-                }
-            })
+            println(output.printed(contents))
             output.phenomena.any { it is Impediment }
         }
     } }
     if (impeded) exitProcess(1)
 }
+
+/**
+ * This output of the root cogitation as it is printed: the texts it enunciated with their content, as the evals read them,
+ * e.g. `Text(text=…, contentType=…)`, and the ones it retained only as their references, as an invoker perceives them, see [Phenomenon.Text.perceived].
+ */
+internal fun Enunciation.printed(contents: Contents): String =
+    phenomena.filterIsInstance<Phenomenon.Text>().filter { it.perceived }.fold(toString()) { printed, text ->
+        printed.replace(text.toString(), "Text(text=${contents.readText(text)}, contentType=${text.contentType})")
+    }

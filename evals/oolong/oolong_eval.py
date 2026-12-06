@@ -480,10 +480,21 @@ def normalized(text):
 
 
 def exchanges(recording):
-    """The prompt of every cogitation invoked in a recording of honest-annie, with the response to it."""
+    """
+    The prompt of every cogitation invoked in a recording of honest-annie, with the response to it:
+    the first enunciation of the invoked cogitation, and the texts of its last one, which rested it,
+    or, in the recordings where the invoker kept the prompt as an invocation of the computer, that prompt and the response to it.
+    """
     for table in sorted(recording.rglob("cogitation.md")):
         cogitation = table.parent
-        responses = re.findall(r"(?m)^\| (\d{3}) \| self `self` ↩ (\d{3}-\d+) \|", table.read_text())
+        rows = table.read_text()
+        prompt = next(cogitation.glob("001-1-self-text.*"), None)
+        enunciations = re.findall(r"(?m)^\| (\d{3}) \|", rows)
+        if prompt is not None and (cogitation.parent / "cogitation.md").exists() and len(enunciations) > 1:
+            answers = sorted(cogitation.glob(f"{enunciations[-1]}-*-self-text.*"))
+            if answers:
+                yield prompt.read_text(), "\n".join(a.read_text() for a in answers)
+        responses = re.findall(r"(?m)^\| (\d{3}) \| self `self` ↩ (\d{3}-\d+) \|", rows)
         for response, invocation in sorted(responses):
             prompt = cogitation / f"{invocation}-computer-invocation.md"
             answer = next(cogitation.glob(f"{response}-1-self-text.*"), None)
@@ -1140,21 +1151,40 @@ def claude_code_answer(recording):
     return result.get("result"), (result.get("result") or result.get("subtype") if result.get("is_error") else None)
 
 
-def claude_code(prompt, directory, recording_dir, timeout, effort, environ, model):
+def claude_code_command(model, effort, prompt, bare=False):
     """
-    Lets Claude Code work on the prompt in the directory, headless, as it comes, with the user's configuration,
-    but none of its MCP servers, nor its tools reaching the web, and returns what came of it.
-    Its sessions are kept in the recording.
+    The command of Claude Code working on the prompt, headless, with none of its MCP servers, nor its tools reaching the web,
+    and, when bare, in its minimal mode: without the hooks, plugins, memory and CLAUDE.md of the user,
+    authenticated by ANTHROPIC_API_KEY alone.
     """
     command = ["claude", "-p", "--model", model, "--output-format", "stream-json", "--verbose",
                "--permission-mode", "bypassPermissions", "--strict-mcp-config",
                "--disallowedTools", "WebSearch", "WebFetch"]
-    command += (["--effort", effort] if effort else []) + ["--", prompt]
+    return command + (["--bare"] if bare else []) + (["--effort", effort] if effort else []) + ["--", prompt]
+
+
+def claude_code_pinned(model, effort):
+    """
+    The environment keeping the subagents of Claude Code on the evaluated model and effort: the model of every subagent,
+    and of the aliases an agent may name for one, e.g. `haiku`, and the effort of the subagents, when one is set.
+    Otherwise the agent may hand the judgments to a smaller model, or to another effort, and the run measures a mix.
+    """
+    aliases = {f"ANTHROPIC_DEFAULT_{alias}_MODEL": model for alias in ("HAIKU", "SONNET", "OPUS")}
+    return {"CLAUDE_CODE_SUBAGENT_MODEL": model} | aliases | ({"CLAUDE_CODE_SUBAGENT_EFFORT": effort} if effort else {})
+
+
+def claude_code(prompt, directory, recording_dir, timeout, effort, environ, model, bare=False):
+    """
+    Lets Claude Code work on the prompt in the directory, headless, as it comes, with the user's configuration,
+    unless bare, see claude_code_command, and returns what came of it.
+    Its sessions are kept in the recording.
+    """
+    command = claude_code_command(model, effort, prompt, bare)
     env = temporary(environ, Path(directory)) | {
         "CLAUDE_CODE_TMPDIR": str(Path(directory) / "tmp"),
         "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
         "DISABLE_AUTOUPDATER": "1",
-    }
+    } | claude_code_pinned(model, effort)
     with open(recording_dir / "transcript.jsonl", "w") as stdout, open(recording_dir / "stderr.log", "w") as stderr:
         # in a process group of its own, as its subagents and shells would outlive a timeout otherwise
         process = subprocess.Popen(isolation(recording_dir, directory, CLAUDE_CODE) + command, cwd=directory, env=env,
@@ -1182,7 +1212,7 @@ def claude_code(prompt, directory, recording_dir, timeout, effort, environ, mode
     } | claude_code_totals(recording_dir)
 
 
-def cogitate(task_dir, run_dir, repeat, timeout, token_budget, harness="annie", effort=None, model=None):
+def cogitate(task_dir, run_dir, repeat, timeout, token_budget, harness="annie", effort=None, model=None, bare=False):
     task = json.loads((task_dir / "task.json").read_text())
     name = f"{task_dir.name}-{repeat}"
     recording_dir = run_dir / name
@@ -1200,7 +1230,7 @@ def cogitate(task_dir, run_dir, repeat, timeout, token_budget, harness="annie", 
             | ({reached["key_variable"]: Endpoint.WITHHELD} if endpoint and reached["key"] else {})
         try:
             if harness == CLAUDE_CODE:
-                outcome = claude_code(prompt, context.parent, recording_dir, timeout, effort, environ, model)
+                outcome = claude_code(prompt, context.parent, recording_dir, timeout, effort, environ, model, bare)
             elif harness == PRIME_AGENT:
                 outcome = prime_agent(prompt, context.parent, recording_dir, timeout, effort, environ)
             else:
@@ -1240,6 +1270,8 @@ def run(args):
     if claude_code_run:
         if not shutil.which("claude"):
             sys.exit("claude-code runs the claude command, which has to be installed")
+        if args.bare and not os.environ.get("ANTHROPIC_API_KEY"):
+            sys.exit("--bare authenticates claude-code by ANTHROPIC_API_KEY alone, which is not set")
     elif prime:
         if not os.environ.get("OPENAI_MODEL") or not shutil.which(PRIME_AGENT):
             sys.exit(f"{PRIME_AGENT} runs the OPENAI_MODEL, and has to be installed")
@@ -1251,10 +1283,11 @@ def run(args):
         if not shutil.which(SANDBOX):
             sys.exit(f"--sandbox needs {SANDBOX}, which macOS has")
         # the gold answers: in the sets, in the answers of earlier runs, in the tests of the evaluation,
-        # in what the agents of earlier runs left in temporary directories, and in the home directory, see NEEDED,
-        # all of which an agent searching this computer finds
+        # and in the home directory, see NEEDED, all of which an agent searching this computer finds
         # the recorded cogitations of honest-annie run by hand, in the repository, which the agent needs otherwise
-        withheld[:] = [ROOT / "evals", ROOT / "cogitations", *temporary_directories()]
+        # The shared temporary directories, see temporary_directories(), where the agents of earlier runs left what they wrote,
+        # are not withheld for now: an agent writing to a literal /tmp was impeded, and leaks matter less than that at the moment
+        withheld[:] = [ROOT / "evals", ROOT / "cogitations"]
         claude = not prime and os.environ.get("ANTHROPIC_MODEL")
         provider = "ANTHROPIC" if claude else "OPENAI"
         default = "https://api.anthropic.com" if claude else "https://api.openai.com/v1"
@@ -1284,6 +1317,7 @@ def run(args):
     run_dir.mkdir(parents=True)
     (run_dir / "run.json").write_text(json.dumps({
         "harness": args.harness,
+        "bare": args.bare,
         "model": model if claude_code_run else os.environ["OPENAI_MODEL"] if prime
         else os.environ.get("ANTHROPIC_MODEL") or os.environ.get("OPENAI_MODEL"),
         "effort": effort,
@@ -1304,7 +1338,7 @@ def run(args):
     lock = threading.Lock()
 
     def one(job):
-        result = cogitate(*job, args.timeout, token_budget, args.harness, effort, model)
+        result = cogitate(*job, args.timeout, token_budget, args.harness, effort, model, args.bare)
         with lock:
             with open(run_dir / "results.jsonl", "a") as f:
                 f.write(json.dumps(result) + "\n")
@@ -1318,6 +1352,32 @@ def run(args):
     report(argparse.Namespace(run_dir=run_dir))
 
 
+def checks(run_dir):
+    """What the checks of honest-annie-evals found in the cogitations recorded in the run, by the name of each check,
+    None when the run recorded none as JSON, e.g. a run of another harness, or of an earlier version."""
+    if not any(Path(run_dir).rglob("cogitation.json")):
+        return None
+    done = subprocess.run(
+        [str(ROOT / "gradlew"), "-q", ":honest-annie-evals:checkRecordings", f"-Precordings={Path(run_dir).resolve()}", "-Pjson"],
+        cwd=ROOT, capture_output=True, text=True)
+    if done.returncode != 0:
+        print(f"  the checks of how the cogitations unfolded failed: {done.stderr.strip()[:500]}", file=sys.stderr)
+        return None
+    return json.loads(done.stdout.strip().splitlines()[-1])
+
+
+def described_checks(checked):
+    """A line per check: in how many runs it found anything, and in which."""
+    width = max(len(name) for name in checked)
+    lines = []
+    for name, check in checked.items():
+        findings = check["findings"]
+        found = sum(len(f) for f in findings.values())
+        told = f", {found} findings: {', '.join(findings)}" if findings else ""
+        lines.append(f"  {name.ljust(width)}  {len(findings)} of {check['runs']} runs{told}")
+    return lines
+
+
 def report(args):
     run_dir = Path(args.run_dir)
     meta = json.loads((run_dir / "run.json").read_text())
@@ -1326,6 +1386,7 @@ def report(args):
     harness = meta.get("harness", "annie")
     results = [evaluate(json.loads(l), run_dir, set_name, harness) for l in lines]
     effort = f", effort {meta['effort']}" if meta.get("effort") else ""
+    harness += " bare" if meta.get("bare") else ""
     harness += " without network" if meta.get("sandbox") else ""
     print(f"\n{run_dir.name}: {meta['model']}{effort} in {harness}"
           f" at {meta['commit'][:7]}{' (dirty)' if meta['dirty'] else ''} on the set {set_name}")
@@ -1363,6 +1424,10 @@ def report(args):
         values = [r[key] for r in results if r.get(key) is not None]
         if values:
             print(f"  {sum(values) / len(values):,.1f} {told} per run on average")
+    checked = checks(run_dir)
+    if checked:
+        print("\n  how the cogitations unfolded, see honest-annie-evals, the runs each check found anything in:")
+        print("\n".join(described_checks(checked)))
 
 
 def score_recorded(args):
@@ -1397,6 +1462,8 @@ if __name__ == "__main__":
     p.add_argument("--harness", choices=HARNESSES, default="annie", help="the harness answering the tasks")
     p.add_argument("--model", help=f"the model of {CLAUDE_CODE}, {CLAUDE_CODE_MODEL} by default")
     p.add_argument("--effort", help="the reasoning effort, e.g. high, ANNIE_EFFORT by default")
+    p.add_argument("--bare", action="store_true",
+                   help=f"{CLAUDE_CODE} in its minimal mode, without the user's configuration, authenticated by ANTHROPIC_API_KEY")
     p.add_argument("--sandbox", action="store_true",
                    help="withhold the network, but for the model, and the gold answers, from the agent")
     p.set_defaults(command=run)
