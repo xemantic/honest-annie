@@ -21,6 +21,7 @@ package com.xemantic.annie.web
 import com.xemantic.annie.Cogitation
 import com.xemantic.annie.Enunciation
 import com.xemantic.annie.Phenomenon
+import com.xemantic.annie.viewmodel.CogitationViewModel
 import com.xemantic.kotlin.js.dom.NodeBuilder
 import com.xemantic.kotlin.js.dom.html.*
 import com.xemantic.kotlin.js.dom.invoke

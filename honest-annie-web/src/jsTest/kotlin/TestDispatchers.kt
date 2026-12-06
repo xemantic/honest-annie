@@ -23,6 +23,6 @@ import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 
-/** The dispatcher running the coroutines of a view model eagerly, so that a test sees their outcome at once. */
+/** The dispatcher running the coroutines of a view eagerly, so that a test sees their outcome at once. */
 val TestScope.eagerDispatcher: TestDispatcher
     get() = @OptIn(ExperimentalCoroutinesApi::class) UnconfinedTestDispatcher(testScheduler)

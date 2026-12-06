@@ -13,5 +13,6 @@ include(
     "honest-annie-harness",
     "honest-annie-evals",
     "honest-annie-server",
+    "honest-annie-viewmodel",
     "honest-annie-web"
 )

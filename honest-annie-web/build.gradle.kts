@@ -2,7 +2,7 @@ import org.jetbrains.kotlin.gradle.targets.js.webpack.KotlinWebpackConfig.DevSer
 
 // The web application rendering recorded cogitations, received from the server, see honest-annie-server,
 // as the classes the harness records them with, see Metacognition.kt of the API:
-// a view model holding the state, with no DOM, see CogitationViewModel.kt, and a view building the DOM from it,
+// a view building the DOM from the state of the view model, see honest-annie-viewmodel,
 // by the DSL of xemantic-kotlin-js, see CogitationView.kt, the Markdown rendered by markanywhere, see Markdown.kt.
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
@@ -30,10 +30,9 @@ kotlin {
 
         jsMain {
             dependencies {
-                implementation(project(":honest-annie-api"))
+                implementation(project(":honest-annie-viewmodel"))
+                // the engine of the client of HttpCogitationService
                 implementation(libs.ktor.client.js)
-                implementation(libs.ktor.client.content.negotiation)
-                implementation(libs.ktor.serialization.kotlinx.json)
                 implementation(libs.xemantic.kotlin.js)
                 implementation(libs.markanywhere.parse)
                 implementation(libs.markanywhere.js)
@@ -45,6 +44,7 @@ kotlin {
             dependencies {
                 implementation(libs.kotlin.test)
                 implementation(libs.kotlinx.coroutines.test)
+                implementation(libs.ktor.client.mock)
                 implementation(libs.xemantic.kotlin.test)
             }
         }

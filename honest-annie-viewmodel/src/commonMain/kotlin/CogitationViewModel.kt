@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-package com.xemantic.annie.web
+package com.xemantic.annie.viewmodel
 
 import com.xemantic.annie.Cogitation
 import kotlinx.coroutines.CoroutineDispatcher
@@ -62,7 +62,7 @@ class CogitationViewModel(
             state.value = try {
                 val id = service.ids().firstOrNull()
                 if (id == null) Absent else CogitationState.Loaded(id, service.cogitation(id))
-            } catch (e: CogitationServiceException) {
+            } catch (e: AnnieApiException) {
                 CogitationState.Failed(e.reason)
             }
         }

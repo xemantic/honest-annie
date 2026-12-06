@@ -16,35 +16,28 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-package com.xemantic.annie.web
+package com.xemantic.annie.viewmodel
 
 import com.xemantic.annie.Cogitation
 import com.xemantic.annie.Constitution
 import com.xemantic.kotlin.test.assert
+import dev.mokkery.answering.returns
+import dev.mokkery.answering.throws
+import dev.mokkery.everySuspend
+import dev.mokkery.mock
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 
 class CogitationViewModelTest {
 
-    private val older = Cogitation(Constitution("older", "# Older", "test-model"), enunciations = emptyList())
-
     private val newest = Cogitation(Constitution("newest", "# Newest", "test-model"), enunciations = emptyList())
 
-    private class TestService(
-        private val cogitations: Map<String, Cogitation> = emptyMap(),
-        private val refusal: String? = null
-    ) : CogitationService {
-
-        override suspend fun ids() = cogitations.keys.toList()
-
-        override suspend fun cogitation(id: String) = if (refusal != null) throw CogitationServiceException(refusal) else cogitations.getValue(id)
-
-    }
+    private val service = mock<CogitationService>()
 
     @Test
     fun `should be loading before anything is loaded`() = runTest {
         // when
-        val viewModel = CogitationViewModel(TestService(), eagerDispatcher)
+        val viewModel = CogitationViewModel(service, eagerDispatcher)
 
         // then
         assert(viewModel.state.value == CogitationState.Loading)
@@ -53,7 +46,8 @@ class CogitationViewModelTest {
     @Test
     fun `should load the newest cogitation`() = runTest {
         // given
-        val service = TestService(mapOf("2026-12-06" to newest, "2026-12-05" to older))
+        everySuspend { service.ids() } returns listOf("2026-12-06", "2026-12-05")
+        everySuspend { service.cogitation("2026-12-06") } returns newest
         val viewModel = CogitationViewModel(service, eagerDispatcher)
 
         // when
@@ -66,7 +60,8 @@ class CogitationViewModelTest {
     @Test
     fun `should tell that no cogitation is recorded yet`() = runTest {
         // given
-        val viewModel = CogitationViewModel(TestService(), eagerDispatcher)
+        everySuspend { service.ids() } returns emptyList()
+        val viewModel = CogitationViewModel(service, eagerDispatcher)
 
         // when
         viewModel.load()
@@ -78,7 +73,10 @@ class CogitationViewModelTest {
     @Test
     fun `should tell the reason the server refused for`() = runTest {
         // given
-        val service = TestService(mapOf("2026-12-06" to newest), refusal = "The recording 2026-12-06 cannot be read")
+        everySuspend { service.ids() } returns listOf("2026-12-06")
+        everySuspend { service.cogitation("2026-12-06") } throws AnnieApiException(
+            "The recording 2026-12-06 cannot be read"
+        )
         val viewModel = CogitationViewModel(service, eagerDispatcher)
 
         // when

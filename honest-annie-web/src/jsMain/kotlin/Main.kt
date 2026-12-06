@@ -18,17 +18,28 @@
 
 package com.xemantic.annie.web
 
+import com.xemantic.annie.viewmodel.CogitationViewModel
+import com.xemantic.annie.viewmodel.HttpCogitationService
+import com.xemantic.annie.viewmodel.annieApi
 import com.xemantic.kotlin.js.dom.html.main
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.HttpClientEngine
+import io.ktor.client.engine.js.Js
 import com.xemantic.kotlin.js.dom.invoke
 import kotlinx.browser.document
 
 /** Renders the newest cogitation the server recorded. */
 fun main() {
-    val viewModel = CogitationViewModel(HttpCogitationService())
+    val viewModel = CogitationViewModel(HttpCogitationService(apiClient()))
     document.body!! {
         main {
             cogitationView(viewModel)
         }
     }
     viewModel.load()
+}
+
+/** The client of the API of the server this application is served by, relative to its page. */
+fun apiClient(engine: HttpClientEngine = Js.create()) = HttpClient(engine) {
+    annieApi("api")
 }

@@ -327,9 +327,13 @@ and a writeup.
 - [honest-annie-server](honest-annie-server): the server of the recorded cogitations,
   read back from the `cogitations` directory, see [Recordings.kt](honest-annie-server/src/commonMain/kotlin/Recordings.kt),
   and served as JSON, with the web application packaged into it.
+- [honest-annie-viewmodel](honest-annie-viewmodel): the view model of the web application,
+  the state it shows, with no DOM, and the client of the server it is loaded from,
+  depending only on the API and the Ktor client, so that it is tested without a browser,
+  and shared with an application of another platform.
 - [honest-annie-web](honest-annie-web): the web application rendering a recorded cogitation, in Kotlin/JS,
   receiving it from the server as the classes of the API:
-  a view model with no DOM, and a view built by the DOM DSL of [xemantic-kotlin-js](https://github.com/xemantic/xemantic-kotlin-js),
+  a view of the state of the view model, built by the DOM DSL of [xemantic-kotlin-js](https://github.com/xemantic/xemantic-kotlin-js),
   rendering Markdown by [markanywhere](https://github.com/xemantic/markanywhere).
 
 Each computer is an executor process of the host, without isolation from it.
