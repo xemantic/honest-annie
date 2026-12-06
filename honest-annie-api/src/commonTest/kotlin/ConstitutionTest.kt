@@ -19,50 +19,23 @@
 package com.xemantic.annie
 
 import com.xemantic.kotlin.test.assert
+import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.time.Instant
 
 class ConstitutionTest {
 
-    private val original = Constitution("Be honest", "claude-fable-5-2")
-
     @Test
-    fun `should identify a constitution by what it tells and not by when it was created`() {
+    fun `should serialize a constitution with the id the host gave it`() {
+        // given
+        val constitution = Constitution("01ab", "Be honest", "claude-fable-5-2", created = Instant.fromEpochSeconds(0))
+
         // when
-        val recreated = original.copy(created = Instant.fromEpochSeconds(0))
+        val json = Json.encodeToString(constitution)
 
         // then
-        assert(recreated.id == original.id && recreated.id.length == 64)
-    }
-
-    @Test
-    fun `should identify the same text altered for another reason as another constitution`() {
-        // when
-        val altered = original.altered("Be brief", "Answers too long")
-        val alteredOtherwise = original.altered("Be brief", "Context too small")
-
-        // then
-        assert(altered.id != alteredOtherwise.id && altered.id != original.id)
-    }
-
-    @Test
-    fun `should not identify values spilling into each other as the same constitution`() {
-        // when
-        val one = Constitution("Be honest", "claude", reason = "fable")
-        val other = Constitution("Be honest", "claudefable")
-
-        // then
-        assert(one.id != other.id)
-    }
-
-    @Test
-    fun `should alter a constitution referring to it for the same model`() {
-        // when
-        val altered = original.altered("Be brief", "Answers too long")
-
-        // then
-        assert(altered.text == "Be brief" && altered.model == original.model)
-        assert(altered.alters == original.id && altered.reason == "Answers too long")
+        assert(json == """{"id":"01ab","text":"Be honest","model":"claude-fable-5-2","created":"1970-01-01T00:00:00Z"}""")
+        assert(Json.decodeFromString<Constitution>(json) == constitution)
     }
 
 }

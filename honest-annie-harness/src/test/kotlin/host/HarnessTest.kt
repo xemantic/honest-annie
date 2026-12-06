@@ -35,7 +35,6 @@ import com.xemantic.annie.Edit
 import com.xemantic.annie.Enunciation
 import com.xemantic.annie.Inference
 import com.xemantic.annie.Invocation
-import com.xemantic.annie.id
 import com.xemantic.annie.Phenomenon
 import com.xemantic.annie.harness.cognizer.Cognized
 import com.xemantic.annie.harness.Skill
@@ -120,7 +119,7 @@ class HarnessTest {
         skills: List<String> = annieSkills.map { it.name },
         usedSkills: List<String> = listOf("metacognition")
     ) = Cogitation(
-        constitution = Constitution(constitution, "test-model"),
+        constitution = newConstitution(constitution, "test-model"),
         enunciations = listOf(Enunciation(
             actant = Actant(type = Actant.Type.HUMAN, name = "user"),
             phenomena = listOf(text("test"))
@@ -1296,7 +1295,7 @@ class HarnessTest {
             respondedIntent,
             invoked = { invokedConstitutions += it.constitution.text; text("done") }
         )
-        val cogitation = cogitation().copy(constitution = Constitution("Be honest", "test-model"))
+        val cogitation = cogitation().copy(constitution = newConstitution("Be honest", "test-model"))
 
         // when
         cognize(cognizer, cogitation)
@@ -1314,7 +1313,7 @@ class HarnessTest {
         val constitutions = InMemoryConstitutionStore()
         val invoked = mutableListOf<Cogitation>()
         val cognizer = ScriptedCognizer(
-            "agency.invoke(\"sub\", \"sub\", agency.constitution.altered(\"Be brief\", \"Answers too long\"))",
+            "agency.invoke(\"sub\", \"sub\", agency.alterConstitution(\"Be brief\", \"Answers too long\"))",
             respondedIntent,
             invoked = { invoked += it; text("done") }
         )
@@ -1329,6 +1328,71 @@ class HarnessTest {
         assert(altered.text == "Be brief" && altered.model == "test-model" && altered.alters == original.id)
         assert(altered.reason == "Answers too long")
         assert(invoked.single().constitution == altered)
+    }
+
+    @Test
+    fun `should identify the constitution of an invoked cogitation by what it tells and not by the id it carries`() = runTest(timeout = 5.minutes) {
+        // given
+        val constitutions = InMemoryConstitutionStore()
+        val invoked = mutableListOf<Cogitation>()
+        val cognizer = ScriptedCognizer(
+            // the altered one carrying the id of the one it alters, as a copy of a kept constitution along another text does
+            "agency.invoke(\"sub\", \"sub\", agency.alterConstitution(\"Be brief\", \"Answers too long\").copy(id = agency.constitution.id))",
+            respondedIntent,
+            invoked = { invoked += it; text("done") }
+        )
+
+        // when
+        HarnessHost(cognizer, store, contents = testContents, computers = computers, constitutions = constitutions).cognize(cogitation(constitution = "Be honest"))
+
+        // then
+        val (original, altered) = constitutions.constitutions()
+        assert(invoked.single().constitution == altered && altered.text == "Be brief")
+        assert(altered.id == constitutionId(altered) && altered.id != original.id)
+    }
+
+    @Test
+    fun `should alter the constitution of the cogitation each time and keep the alterations though no cogitation is invoked`() = runTest(timeout = 5.minutes) {
+        // given
+        val constitutions = InMemoryConstitutionStore()
+        val cognizer = ScriptedCognizer(
+            """
+            val brief = agency.alterConstitution("Be brief", "Answers too long")
+            agency.alterConstitution("Be briefer", "Answers still too long", "other-model").alters == brief.alters
+            """.trimIndent(),
+            restingIntent
+        )
+
+        // when
+        HarnessHost(cognizer, store, contents = testContents, computers = computers, constitutions = constitutions).cognize(cogitation(constitution = "Be honest"))
+
+        // then
+        val (original, brief, briefer) = constitutions.constitutions()
+        // both alter the one the cogitation unfolds under, not each other
+        assert(brief.alters == original.id && briefer.alters == original.id && briefer.reason == "Answers still too long")
+        assert(brief.model == "test-model" && briefer.model == "other-model")
+        assert(listOf(original, brief, briefer).all { it.id == constitutionId(it) })
+    }
+
+    @Test
+    fun `should refuse an alteration telling no reason so that the intent goes on`() = runTest(timeout = 5.minutes) {
+        // given
+        val constitutions = InMemoryConstitutionStore()
+        val cognizer = ScriptedCognizer(
+            """
+            val refusal = runCatching { agency.alterConstitution("Be brief", " ") }.exceptionOrNull()!!
+            agency.retain("refusal", "${'$'}{refusal::class.simpleName}: ${'$'}{refusal.message}")
+            """.trimIndent(),
+            restingIntent
+        )
+
+        // when
+        HarnessHost(cognizer, store, contents = testContents, computers = computers, constitutions = constitutions).cognize(cogitation(constitution = "Be honest"))
+
+        // then
+        val retained = cognizer.perceived[1].enunciations.flatMap { it.phenomena }.filterIsInstance<Phenomenon.Text>().single { it.name == "refusal" }
+        assert(testContents.readText(retained, emptyList()) == "IllegalArgumentException: An alteration of a constitution tells the reason for it")
+        assert(constitutions.constitutions().map { it.text } == listOf("Be honest"))
     }
 
     @Test
@@ -1350,7 +1414,7 @@ class HarnessTest {
     fun `should invoke a cogitation under a kept constitution as it is kept`() = runTest(timeout = 5.minutes) {
         // given
         val constitutions = InMemoryConstitutionStore()
-        val kept = constitutions.keep(Constitution("Be bold", "test-model", alters = "earlier", reason = "Too shy"))
+        val kept = constitutions.keep(newConstitution("Be bold", "test-model", alters = "earlier", reason = "Too shy"))
         val invoked = mutableListOf<Cogitation>()
         val cognizer = ScriptedCognizer(
             "agency.invoke(\"sub\", \"sub\", metacognition.constitutions(\"test-model\").first { it.text == \"Be bold\" })",
@@ -1367,39 +1431,24 @@ class HarnessTest {
     }
 
     @Test
-    fun `should not invoke a cogitation under a new constitution telling no reason`() = runTest(timeout = 5.minutes) {
+    fun `should not invoke a cogitation under a constitution the host does not keep`() = runTest(timeout = 5.minutes) {
         // given
-        val cognizer = ScriptedCognizer("agency.invoke(\"sub\", \"sub\", Constitution(\"Be brief\", \"test-model\"))", restingIntent)
+        // made by the script itself, carrying the id of the kept one it copies
+        val cognizer = ScriptedCognizer("agency.invoke(\"sub\", \"sub\", agency.constitution.copy(text = \"Be brief\"))", restingIntent)
 
         // when
         cognize(cognizer, cogitation())
 
         // then
         val reason = (cognizer.perceived[1].outcomes.single().phenomena.single() as Phenomenon.Impediment).reason
-        assert("tells no reason" in reason && "not invoked" in reason)
-    }
-
-    @Test
-    fun `should not invoke a cogitation under a constitution altering one not kept`() = runTest(timeout = 5.minutes) {
-        // given
-        val cognizer = ScriptedCognizer(
-            "agency.invoke(\"sub\", \"sub\", Constitution(\"Be brief\", \"test-model\", alters = \"unknown\", reason = \"Answers too long\"))",
-            restingIntent
-        )
-
-        // when
-        cognize(cognizer, cogitation())
-
-        // then
-        val reason = (cognizer.perceived[1].outcomes.single().phenomena.single() as Phenomenon.Impediment).reason
-        assert("unknown" in reason && "not kept" in reason && "not invoked" in reason)
+        assert("not kept by the host" in reason && "agency.alterConstitution" in reason && "not invoked" in reason)
     }
 
     @Test
     fun `should tell the constitutions kept by the model they are meant for`() = runTest(timeout = 5.minutes) {
         // given
         val constitutions = InMemoryConstitutionStore()
-        constitutions.keep(Constitution("Be bold", "other-model"))
+        constitutions.keep(newConstitution("Be bold", "other-model"))
         val cognizer = ScriptedCognizer(
             "\"${'$'}{metacognition.constitutions(\"test-model\").map { it.text }} ${'$'}{metacognition.constitutions().map { it.model }}\"",
             restingIntent
@@ -1927,7 +1976,7 @@ class HarnessTest {
     fun `should tell the cognizer the computer types the host offers in the constitution`() = runTest(timeout = 5.minutes) {
         // given
         val cognizer = SteppingCognizer()
-        val cogitation = cogitation().copy(constitution = Constitution("Computers: {{computers}}", "test-model"))
+        val cogitation = cogitation().copy(constitution = newConstitution("Computers: {{computers}}", "test-model"))
 
         // when
         HarnessHost(cognizer, store, contents = testContents, computers = gpuComputers).cognize(cogitation)

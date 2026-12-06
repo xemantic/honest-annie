@@ -35,7 +35,7 @@ class InProcessComputerProviderTest {
 
     private val contents = InMemoryContents()
 
-    private val context = IntentContext(Cogitation(constitution = Constitution("", "test-model"), enunciations = emptyList(), depth = 2, usedSkills = listOf("metacognition")), ancestorCogitations = emptyList(), contents = contents)
+    private val context = IntentContext(Cogitation(constitution = Constitution("kept", "", "test-model"), enunciations = emptyList(), depth = 2, usedSkills = listOf("metacognition")), ancestorCogitations = emptyList(), contents = contents)
 
     @Test
     fun `should execute intents in the process of the host, the declarations of each REPL apart`() = runTest(timeout = 5.minutes) {

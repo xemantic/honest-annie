@@ -65,7 +65,7 @@ fun recorded(dir: Path): Recorded {
         ?.let { json.decodeFromString<Map<String, String>>(it.readText()) } ?: emptyMap()
     return Recorded(
         dir = dir,
-        cogitation = json.decodeFromString(Cogitation.serializer(), dir.resolve(COGITATION_FILE).readText()),
+        cogitation = json.decodeFromString<Cogitation>(dir.resolve(COGITATION_FILE).readText()),
         contents = object : Contents {
             override fun keep(content: ByteArray): String = throw UnsupportedOperationException("A recording is only read")
             override fun content(ref: String): ByteArray? = index[ref]?.let { dir.resolve(it).readBytes() }

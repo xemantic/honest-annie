@@ -54,7 +54,7 @@ class ChecksTest {
     private fun recorded(vararg enunciations: Enunciation, name: String = "root", invoked: List<Recorded> = emptyList()) = Recorded(
         dir = Path(name),
         cogitation = Cogitation(
-            constitution = Constitution("", "test-model"),
+            constitution = Constitution("kept", "", "test-model"),
             enunciations = listOf(Enunciation(actant = Actant(type = Actant.Type.HUMAN, name = "user"), phenomena = listOf(text("task")))) + enunciations
         ),
         contents = contents,

@@ -26,7 +26,6 @@ import com.xemantic.annie.Inference
 import com.xemantic.annie.Metacognition
 import com.xemantic.annie.Phenomenon
 import com.xemantic.annie.ScriptExecutor
-import com.xemantic.annie.id
 import com.xemantic.annie.keepAll
 import com.xemantic.annie.skill
 import com.xemantic.annie.text

@@ -21,6 +21,7 @@ package com.xemantic.annie.executor
 import com.xemantic.annie.Agency
 import com.xemantic.annie.Cogitation
 import com.xemantic.annie.Constitution
+import com.xemantic.annie.ConstitutionAlterer
 import com.xemantic.annie.InMemoryContents
 import com.xemantic.annie.Metacognition
 import com.xemantic.annie.ExecutedIntent
@@ -113,12 +114,13 @@ class SessionScriptExecutor(
         usedSkills: Set<String>,
         skills: List<String>,
         constitution: Constitution?,
-        repl: String?
+        repl: String?,
+        alterer: ConstitutionAlterer?
     ): ExecutedIntent {
         // what the intent creates, sent along its result, see ExecutedIntent.contents
         val contents = InMemoryContents()
         val executed = when (intent.language) {
-            Phenomenon.Intent.Language.KOTLIN -> kotlin(intent.script, intent.timeout, metacognition, usedSkills, skills, constitution, repl, contents)
+            Phenomenon.Intent.Language.KOTLIN -> kotlin(intent.script, intent.timeout, metacognition, usedSkills, skills, constitution, repl, alterer, contents)
             Phenomenon.Intent.Language.PYTHON -> ExecutedIntent(python(intent.script, intent.timeout, contents))
             Phenomenon.Intent.Language.BASH -> ExecutedIntent(bash(intent.script, intent.timeout ?: 1.minutes, contents))
         }
@@ -133,9 +135,10 @@ class SessionScriptExecutor(
         skills: List<String>,
         constitution: Constitution?,
         repl: String?,
+        alterer: ConstitutionAlterer?,
         contents: InMemoryContents
     ): ExecutedIntent {
-        val collecting = ExecutorAgency(this, introspector, contents, metacognition, skills, usedSkills, constitution, repl)
+        val collecting = ExecutorAgency(this, introspector, contents, metacognition, skills, usedSkills, constitution, repl, alterer)
         agency.current = collecting
         agency.currentMetacognition = metacognition
         agency.used = usedSkills
@@ -472,7 +475,8 @@ private class ExecutorAgency(
     override val skills: List<String>,
     private val used: Set<String>,
     private val toldConstitution: Constitution?,
-    private val toldRepl: String?
+    private val toldRepl: String?,
+    private val alterer: ConstitutionAlterer?
 ) : Agency {
 
     override val constitution: Constitution get() = checkNotNull(toldConstitution) { "No constitution of the cogitation is told to the executor" }
@@ -520,6 +524,12 @@ private class ExecutorAgency(
         checkNotEnunciating("use a skill")
         checkCanUse(skills.toList())
         using += skills
+    }
+
+    // by the host, which keeps the constitutions, knows the one of the cogitation, and can refuse
+    override suspend fun alterConstitution(text: String, reason: String, model: String): Constitution {
+        checkNotSealed()
+        return checkNotNull(alterer) { "No host alters constitutions for the executor" }.alter(text, reason, model)
     }
 
     override suspend fun invoke(
@@ -750,6 +760,9 @@ internal class SwitchedAgency(
     override val http: HttpClient get() = provided("http", providedHttp)
 
     override suspend fun use(vararg skills: String) = current.use(*skills)
+
+    override suspend fun alterConstitution(text: String, reason: String, model: String) =
+        current.alterConstitution(text, reason, model)
 
     override suspend fun invoke(
         name: String,

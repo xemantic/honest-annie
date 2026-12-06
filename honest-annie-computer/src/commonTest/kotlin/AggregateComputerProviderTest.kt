@@ -57,7 +57,7 @@ class AggregateComputerProviderTest {
         override fun content(ref: String): ByteArray? = null
     }
 
-    private val context = IntentContext(cogitation = Cogitation(constitution = Constitution("", "test-model"), enunciations = emptyList()), ancestorCogitations = emptyList(), contents = contents)
+    private val context = IntentContext(cogitation = Cogitation(constitution = Constitution("kept", "", "test-model"), enunciations = emptyList()), ancestorCogitations = emptyList(), contents = contents)
 
     @Test
     fun `should offer the types of every provider`() {

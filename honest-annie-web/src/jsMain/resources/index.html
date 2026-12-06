@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>honest-annie</title>
+    <style>
+        body { font-family: system-ui, sans-serif; max-width: 60rem; margin: 2rem auto; padding: 0 1rem; }
+        pre { background: #f4f4f4; padding: 0.75rem; overflow-x: auto; }
+        .enunciation { border-top: 1px solid #ddd; padding: 0.5rem 0; }
+        .error { color: #b00020; }
+        .constitution { margin: 1rem 0; }
+        .constitution > summary { cursor: pointer; }
+        .markdown img { max-width: 100%; }
+        .markdown table { border-collapse: collapse; }
+        .markdown :is(th, td) { border: 1px solid #ddd; padding: 0.25rem 0.5rem; }
+        .markdown blockquote { border-left: 3px solid #ddd; margin-left: 0; padding-left: 1rem; }
+        @media (prefers-color-scheme: dark) {
+            body { background: #1c1c1c; color: #e0e0e0; }
+            pre { background: #2a2a2a; }
+            .enunciation { border-color: #444; }
+            .error { color: #ff6b6b; }
+            .markdown :is(th, td), .markdown blockquote { border-color: #444; }
+        }
+    </style>
+</head>
+<body>
+<script src="honest-annie-web.js"></script>
+</body>
+</html>

@@ -18,6 +18,8 @@
 
 package com.xemantic.annie.executor
 
+import kotlin.time.Instant
+import com.xemantic.annie.Constitution
 import com.xemantic.annie.ExecutedIntent
 import com.xemantic.annie.Phenomenon
 import com.xemantic.annie.ref
@@ -34,3 +36,7 @@ internal fun data(bytes: ByteArray, contentType: String): Phenomenon.Data =
 /** The text of the [phenomenon] of this intent, its content sent along its result. */
 internal fun ExecutedIntent.text(phenomenon: Phenomenon): String =
     checkNotNull(contents[checkNotNull(phenomenon.ref)]) { "No content of $phenomenon sent" }.decodeToString()
+
+/** The constitution a host of these tests alters the one of the `kept` id to, at a fixed moment, so that it is the same each time. */
+fun altered(text: String, reason: String, model: String): Constitution =
+    Constitution("altered-kept", text, model, "kept", reason, Instant.fromEpochSeconds(0))

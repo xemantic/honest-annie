@@ -37,7 +37,7 @@ class CognitionSerializationTest {
     )
 
     private val cogitation = Cogitation(
-        constitution = Constitution("Be honest", "test-model"),
+        constitution = Constitution("kept", "Be honest", "test-model"),
         enunciations = listOf(
             Enunciation(
                 actant = Actant.SELF,

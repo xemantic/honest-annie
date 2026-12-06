@@ -43,7 +43,7 @@ class ReportTest {
     private fun record(dir: Path, enunciations: List<Enunciation>, texts: List<Pair<Phenomenon.Text, ByteArray>>) {
         dir.createDirectories()
         dir.resolve(COGITATION_FILE).writeText(
-            Json.encodeToString(Cogitation.serializer(), Cogitation(constitution = Constitution("", "test-model"), enunciations = enunciations))
+            Json.encodeToString(Cogitation(constitution = Constitution("kept", "", "test-model"), enunciations = enunciations))
         )
         texts.forEachIndexed { index, [_, content] -> dir.resolve("text-$index.md").writeBytes(content) }
         dir.resolve(CONTENTS_FILE).writeText(

@@ -16,20 +16,13 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-package com.xemantic.annie
+package com.xemantic.annie.web
 
-import dev.whyoleg.cryptography.CryptographyProvider
-import dev.whyoleg.cryptography.algorithms.SHA256
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.TestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 
-// The implementation of the id of a constitution declared in Agency.kt, kept out of the constitutions.
-
-// of an array of JSON, so that no value spills into another one, e.g. the text into the model
-actual val Constitution.id: String get() = sha256(
-    JsonArray(listOf(text, model, alters, reason).map(::JsonPrimitive)).toString().encodeToByteArray()
-).toHexString()
-
-private val hasher = CryptographyProvider.Default.get(SHA256).hasher()
-
-internal fun sha256(content: ByteArray): ByteArray = hasher.hashBlocking(content)
+/** The dispatcher running the coroutines of a view model eagerly, so that a test sees their outcome at once. */
+val TestScope.eagerDispatcher: TestDispatcher
+    get() = @OptIn(ExperimentalCoroutinesApi::class) UnconfinedTestDispatcher(testScheduler)

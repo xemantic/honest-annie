@@ -62,18 +62,20 @@ class ScriptExecutorTest {
             usedSkills: Set<String>,
             skills: List<String>,
             constitution: Constitution?,
-            repl: String?
-        ): ExecutedIntent = execute(Phenomenon.Intent(script = script), metacognition, usedSkills, skills, constitution, repl)
+            repl: String?,
+            alterer: ConstitutionAlterer?
+        ): ExecutedIntent = execute(Phenomenon.Intent(script = script), metacognition, usedSkills, skills, constitution, repl, alterer)
         override suspend fun execute(
             intent: Phenomenon.Intent,
             metacognition: Metacognition,
             usedSkills: Set<String>,
             skills: List<String>,
             constitution: Constitution?,
-            repl: String?
+            repl: String?,
+            alterer: ConstitutionAlterer?
         ): ExecutedIntent = executor.execute(
             intent, metacognition, usedSkills, skills,
-            constitution ?: metacognition.cogitation().constitution, repl ?: metacognition.cogitation().repl
+            constitution ?: metacognition.cogitation().constitution, repl ?: metacognition.cogitation().repl, alterer
         )
     }
 
@@ -88,7 +90,7 @@ class ScriptExecutorTest {
 
     /** [Metacognition] of the cogitation given, the content of its phenomena kept by the [contents]. */
     private class TestMetacognition(
-        private val cogitation: Cogitation = Cogitation(constitution = Constitution("", "test-model"), enunciations = emptyList()),
+        private val cogitation: Cogitation = Cogitation(constitution = Constitution("kept", "", "test-model"), enunciations = emptyList()),
         private val contents: Contents = InMemoryContents(),
         private val ancestors: List<Cogitation> = emptyList()
     ) : Metacognition {
@@ -274,7 +276,7 @@ class ScriptExecutorTest {
         // given
         val contents = InMemoryContents()
         val cogitation = Cogitation(
-            constitution = Constitution("", "test-model"),
+            constitution = Constitution("kept", "", "test-model"),
             enunciations = listOf(
                 Enunciation(actant = Actant.SELF, phenomena = listOf(contents.text("task"))),
                 Enunciation(actant = Actant.SELF, respondsTo = "c1", invocation = "judge", phenomena = listOf(contents.text("1: LOC").copy(name = "judgments"))),
@@ -311,7 +313,7 @@ class ScriptExecutorTest {
         // given
         val contents = InMemoryContents()
         val cogitation = Cogitation(
-            constitution = Constitution("", "test-model"),
+            constitution = Constitution("kept", "", "test-model"),
             enunciations = listOf(
                 Enunciation(actant = Actant.SELF, phenomena = listOf(contents.text("task"))),
                 Enunciation(actant = Actant.SELF, phenomena = listOf(contents.text("[1]", "application/json").copy(perceived = false, name = "records"))),
@@ -350,7 +352,7 @@ class ScriptExecutorTest {
         // given
         val contents = InMemoryContents()
         val cogitation = Cogitation(
-            constitution = Constitution("", "test-model"),
+            constitution = Constitution("kept", "", "test-model"),
             enunciations = listOf(
                 Enunciation(actant = Actant.SELF, phenomena = listOf(contents.text("[1]").copy(name = "records"))),
                 Enunciation(actant = Actant.SELF, respondsTo = "c1", invocation = "judge", phenomena = listOf(contents.text("1 judged").copy(name = "summary")))
@@ -373,7 +375,7 @@ class ScriptExecutorTest {
         // given
         val contents = InMemoryContents()
         fun retaining(vararg retained: Pair<String, String>, outcome: Pair<String, String>? = null) = Cogitation(
-            constitution = Constitution("", "test-model"),
+            constitution = Constitution("kept", "", "test-model"),
             enunciations = listOfNotNull(
                 Enunciation(actant = Actant.SELF, phenomena = retained.map { [name, text] -> contents.text(text).copy(perceived = false, name = name) }),
                 outcome?.let { [name, text] ->
@@ -561,7 +563,7 @@ class ScriptExecutorTest {
 
     /** The cogitation of a single enunciation of the [phenomenon]. */
     private fun cogitationOf(phenomenon: Phenomenon) = Cogitation(
-        constitution = Constitution("", "test-model"),
+        constitution = Constitution("kept", "", "test-model"),
         enunciations = listOf(Enunciation(actant = Actant.SELF, phenomena = listOf(phenomenon)))
     )
 
@@ -607,7 +609,7 @@ class ScriptExecutorTest {
         // when
         val executed = executor.execute(
             "agency.invoke(\"computer\", \"computer\", computer = \"gpu\")\nagency.invoke(\"independent\", \"independent\", independent = true)",
-            TestMetacognition(Cogitation(constitution = Constitution("", "test-model"), enunciations = emptyList(), repl = "own"))
+            TestMetacognition(Cogitation(constitution = Constitution("kept", "", "test-model"), enunciations = emptyList(), repl = "own"))
         )
 
         // then
@@ -918,7 +920,7 @@ class ScriptExecutorTest {
     fun `should provide cogitation of intent through metacognition and agency of current execution`() = runTest(timeout = 5.minutes) {
         // given
         val first = TestMetacognition()
-        val second = TestMetacognition(Cogitation(constitution = Constitution("", "test-model"), enunciations = emptyList(), depth = 7))
+        val second = TestMetacognition(Cogitation(constitution = Constitution("kept", "", "test-model"), enunciations = emptyList(), depth = 7))
         val firstExecuted = executor.execute("agency.perceive(\"first\")\nagency.invoke(\"first\", \"first\")", first)
 
         // when

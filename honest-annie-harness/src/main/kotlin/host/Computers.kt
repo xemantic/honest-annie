@@ -22,6 +22,7 @@ import com.xemantic.annie.Computer
 import com.xemantic.annie.Contents
 import com.xemantic.annie.ExecutedIntent
 import com.xemantic.annie.Constitution
+import com.xemantic.annie.ConstitutionAlterer
 import com.xemantic.annie.IntentContext
 import com.xemantic.annie.Metacognition
 import com.xemantic.annie.Phenomenon
@@ -97,7 +98,8 @@ internal class Computers(
         usedSkills: Set<String>,
         skills: List<String>,
         constitution: Constitution?,
-        repl: String?
+        repl: String?,
+        alterer: ConstitutionAlterer?
     ): ExecutedIntent {
         val cogitation = metacognition.cogitation()
         val name = intent.repl ?: cogitation.repl
@@ -111,6 +113,8 @@ internal class Computers(
             override suspend fun cogitation() = cogitation
             override suspend fun ancestorCogitations() = metacognition.ancestorCogitations()
             override suspend fun constitutions(model: String?) = metacognition.constitutions(model)
+            override suspend fun alterConstitution(text: String, reason: String, model: String) =
+                checkNotNull(alterer) { "No host alters constitutions for the intent" }.alter(text, reason, model)
             override suspend fun content(ref: String) = contents.content(ref)
         }
         return open.mutex.withLock { open.repl.execute(intent, context) }
@@ -123,8 +127,9 @@ internal class Computers(
         usedSkills: Set<String>,
         skills: List<String>,
         constitution: Constitution?,
-        repl: String?
-    ): ExecutedIntent = execute(intent.copy(edits = emptyList()), metacognition, usedSkills, skills, constitution, repl)
+        repl: String?,
+        alterer: ConstitutionAlterer?
+    ): ExecutedIntent = execute(intent.copy(edits = emptyList()), metacognition, usedSkills, skills, constitution, repl, alterer)
 
     private fun notRunning(computer: Computer) = ExecutedIntent(listOf(Phenomenon.Impediment(
         "The computer ${computer.id} of the cogitation is not running, " +

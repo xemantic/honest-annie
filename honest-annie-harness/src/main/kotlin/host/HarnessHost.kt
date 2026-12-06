@@ -21,7 +21,7 @@ package com.xemantic.annie.harness.host
 import com.xemantic.annie.Actant
 import com.xemantic.annie.Cogitation
 import com.xemantic.annie.Constitution
-import com.xemantic.annie.id
+import com.xemantic.annie.ConstitutionAlterer
 import com.xemantic.annie.Contents
 import com.xemantic.annie.InMemoryContents
 import com.xemantic.annie.Enunciation
@@ -278,8 +278,11 @@ class HarnessHost(
                     usedSkills: Set<String>,
                     skills: List<String>,
                     constitution: Constitution?,
-                    repl: String?
-                ): ExecutedIntent = runtime.computers.execute(intent, metacognition, usedSkills, skills, constitution, repl).also { executed ->
+                    repl: String?,
+                    alterer: ConstitutionAlterer?
+                ): ExecutedIntent = runtime.computers.execute(intent, metacognition, usedSkills, skills, constitution, repl) { text, reason, model ->
+                    alter(id, cogitation.constitution, text, reason, model)
+                }.also { executed ->
                         executed.invoked.forEach { runtime.intents[it.id] = intent.id }
                         invoked += executed.invoked
                     }
@@ -447,10 +450,9 @@ class HarnessHost(
      * The constitution of the cogitation the [invocation] of the [unfolding] invokes, kept by the [constitutions], and its template, if any, see [Unfolding.template]:
      * when the invocation tells none, the one of the invoking cogitation, its template filled in with the [skills] of the invoked one,
      * a constitution of the host altering it when they are listed otherwise, see [hostConstitution],
-     * or else the one kept of the same id, or a new one, both told as they are,
-     * the model altering it being the one of the inference of the intent invoking it, see [Inference.constitution].
+     * or else the one kept telling the same, told as it is, e.g. one the intent altered, see [alter].
      *
-     * @throws IllegalArgumentException when a new one tells no reason, or alters one which is not kept.
+     * @throws IllegalArgumentException when the host keeps no constitution telling what the given one tells.
      */
     private suspend fun constitutionOf(
         invocation: Invocation,
@@ -459,7 +461,8 @@ class HarnessHost(
     ): Pair<Constitution, String?> {
         val inherited = unfolding.cogitation.constitution
         // the one of the invoker, also when given, is inherited, the skills it lists told anew
-        val given = invocation.constitution?.takeUnless { it.id == inherited.id }
+        // identified by what it tells, never by the id it carries, which the script giving it could have copied along another text
+        val given = invocation.constitution?.let { it to constitutionId(it) }?.takeUnless { [_, id] -> id == inherited.id }
         if (given == null) {
             val template = unfolding.template ?: return inherited to null
             val text = told(template, skills)
@@ -467,17 +470,24 @@ class HarnessHost(
             val reason = "Listed the skills of the invoked cogitation: ${skills.joinToString().ifEmpty { "none" }}"
             return hostConstitution(text, inherited.model, inherited, reason) to template
         }
-        constitutions.load(given.id)?.let { return it to null }
-        require(!given.reason.isNullOrBlank()) {
-            "The constitution ${given.id} is not kept by the host, and tells no reason for it, see Constitution.altered"
-        }
-        val alters = given.alters
-        require(alters == null || constitutions.load(alters) != null) {
-            "The constitution $alters, which the constitution ${given.id} alters, is not kept by the host"
-        }
-        return constitutions.keep(given.copy(created = clock.now())).also {
-            logger.info { "[${unfolding.id}] Kept constitution ${it.id} of invocation ${invocation.id}, altering ${it.alters}" }
+        val kept = constitutions.load(given.second)
+        return requireNotNull(kept) {
+            "The constitution of the invocation ${invocation.name} is not kept by the host: alter a constitution by agency.alterConstitution"
         } to null
+    }
+
+    /**
+     * Alters the [current] constitution of the cogitation of the [id] for an intent of it, see [ConstitutionAlterer]:
+     * the constitution of the [text] meant for the [model] is kept with the one it alters, and the [reason],
+     * the model altering it being the one of the inference of the intent, see [Inference.constitution].
+     *
+     * @throws IllegalArgumentException when it tells no reason.
+     */
+    private suspend fun alter(id: String, current: Constitution, text: String, reason: String, model: String): Constitution {
+        require(reason.isNotBlank()) { "An alteration of a constitution tells the reason for it" }
+        return constitutions.keep(newConstitution(text, model, current.id, reason, clock.now())).also {
+            logger.info { "[$id] Kept constitution ${it.id}, altering ${current.id}: $reason" }
+        }
     }
 
     /**
@@ -486,7 +496,7 @@ class HarnessHost(
      */
     private suspend fun hostConstitution(text: String, model: String, former: Constitution?, reason: String): Constitution =
         constitutions.constitutions(model).lastOrNull { it.text == text }
-            ?: constitutions.keep(Constitution(text, model, alters = former?.id, reason = former?.let { reason })).also {
+            ?: constitutions.keep(newConstitution(text, model, alters = former?.id, reason = former?.let { reason })).also {
                 logger.info { "Kept constitution ${it.id} of the host, meant for $model, altering ${it.alters}: ${it.reason}" }
             }
 

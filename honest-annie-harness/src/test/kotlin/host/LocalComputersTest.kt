@@ -70,7 +70,7 @@ class LocalComputersTest {
 
         // when
         val output = HarnessHost(cognizer, computers = computers, contents = testContents).cognize(Cogitation(
-            constitution = Constitution("", "test-model"),
+            constitution = newConstitution("", "test-model"),
             enunciations = listOf(Enunciation(
                 actant = Actant(type = Actant.Type.HUMAN, name = "user"),
                 phenomena = listOf(text("test"))

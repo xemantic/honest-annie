@@ -39,14 +39,14 @@ class ExecutorServerTest {
     private val prompt = contents.text("Count the lines\nof this prompt")
 
     private val cogitation = Cogitation(
-        constitution = Constitution("Be honest", "test-model"),
+        constitution = Constitution("kept", "Be honest", "test-model"),
         enunciations = listOf(Enunciation(actant = Actant.SELF, phenomena = listOf(prompt))),
         depth = 2
     )
 
     private val ancestorCogitations = listOf(
-        Cogitation(constitution = Constitution("Be wise", "test-model"), enunciations = emptyList(), depth = 0),
-        Cogitation(constitution = Constitution("Be curious", "test-model"), enunciations = emptyList(), depth = 1)
+        Cogitation(constitution = Constitution("kept", "Be wise", "test-model"), enunciations = emptyList(), depth = 0),
+        Cogitation(constitution = Constitution("kept", "Be curious", "test-model"), enunciations = emptyList(), depth = 1)
     )
 
     /**
@@ -80,6 +80,8 @@ class ExecutorServerTest {
         val recalls = mutableListOf<ExecutorResponse.Recall>()
         /** The recalls of constitutions answered, in their order, by the constitutions of the cogitations. */
         val constitutionRecalls = mutableListOf<ExecutorResponse.RecallConstitutions>()
+        /** The alterations of constitutions answered, in their order, by [altered], refused when they tell no reason. */
+        val alterations = mutableListOf<ExecutorResponse.AlterConstitution>()
         /** The loads answered, in their order. */
         val loads = mutableListOf<ExecutorResponse.Load>()
         suspend fun send(request: ExecutorRequest) = requests.send(request.encodeMessage())
@@ -97,6 +99,13 @@ class ExecutorServerTest {
                         val constitutions = (ancestorCogitations + cogitation).map { it.constitution }
                         send(ExecutorRequest.RecalledConstitutions(response.recall, constitutions.filter { response.model == null || it.model == response.model }))
                     }
+                    is ExecutorResponse.AlterConstitution -> {
+                        alterations += response
+                        send(
+                            if (response.reason.isBlank()) ExecutorRequest.AlteredConstitution(response.alteration, refusal = "No reason")
+                            else ExecutorRequest.AlteredConstitution(response.alteration, altered(response.text, response.reason, response.model))
+                        )
+                    }
                     is ExecutorResponse.Load -> {
                         loads += response
                         send(ExecutorRequest.Loaded(response.load, contents.content(response.ref)))
@@ -105,6 +114,24 @@ class ExecutorServerTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun `should have the harness alter a constitution and tell the intent its refusal`() = serving {
+        // when
+        send(execute("request-1", $$"""
+            val altered = agency.alterConstitution("Be brief", "Briefer counting", model = "other-model")
+            val refusal = runCatching { agency.alterConstitution("Be brief", "") }.exceptionOrNull()
+            "${altered.id} ${refusal!!::class.simpleName}: ${refusal.message}"
+        """.trimIndent()))
+        val response = receive()
+
+        // then
+        assert(response == executed("request-1", "altered-kept IllegalArgumentException: No reason"))
+        assert(alterations.map { listOf(it.text, it.reason, it.model) } == listOf(
+            listOf("Be brief", "Briefer counting", "other-model"),
+            listOf("Be brief", "", "test-model")
+        ))
     }
 
     /** The response executing the request of the [id] whose script evaluates to the [texts], enunciated, sent with their content. */
@@ -150,7 +177,7 @@ class ExecutorServerTest {
             agency.perceive("first")
             agency.perceive(byteArrayOf(4, 2), "image/png")
             agency.impede("stuck")
-            agency.invoke("Count", "Count", agency.constitution.altered("Be brief", "Briefer counting"))
+            agency.invoke("Count", "Count", agency.alterConstitution("Be brief", "Briefer counting"))
             "${metacognition.cogitation().depth} ${metacognition.cogitation().constitution.text}"
         """.trimIndent()))
         val response = receive() as ExecutorResponse.Executed
@@ -158,7 +185,7 @@ class ExecutorServerTest {
         // then
         assert(response.id == "request-1")
         val invocation = response.invoked.single()
-        assert(invocation.prompt == "Count" && invocation.constitution?.id == cogitation.constitution.altered("Be brief", "Briefer counting").id)
+        assert(invocation.prompt == "Count" && invocation.constitution == altered("Be brief", "Briefer counting", "test-model"))
         assert(response.result.isEmpty())
         assert(response.output == listOf(
             text("first"),

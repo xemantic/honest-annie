@@ -39,8 +39,12 @@ and every line break inside a paragraph costs one token on the Claude models, wh
 
 - Context-sensitive resolution is enabled, so a type check of a sealed type names the subtype alone, e.g. `is Data` rather than `is Phenomenon.Data`, with no import of it.
   It does not reach a type argument: `filterIsInstance<Phenomenon.Text>()` keeps the qualifier, `filterIsInstance<Text>()` not compiling.
+  Nor a constructor call: `CogitationState.Loaded(id, cogitation)` keeps it, while the object `Absent` resolves alone.
   Keep the qualifier where the short name already resolves to another class, e.g. `Phenomenon.Skill` where `Skill` of the harness is visible, which the compiler refuses as ambiguous,
   and in the scripts of intents, e.g. the ones of tests and constitutions, which are compiled without it.
+- Serialize with the reified functions, e.g. `Json.encodeToString(cogitation)` and `Json.decodeFromString<Cogitation>(text)`,
+  rather than passing `Cogitation.serializer()`, which AI agents tend to write: the compiler plugin resolves the same serializer.
+  Give the type argument where the inferred type is not the one to serialize, e.g. a subtype of a sealed type, whose discriminator would be left out.
 - Build strings with the `+` of the API, see `Text.kt`, e.g. `buildString { +"$name: " + length }`, or `builder { +"…" }` on a `StringBuilder` kept in a property,
   rather than with chains of `append`: it is what the constitutions teach the cognizers, so the code of the harness, pasted into the harness skill, shows the same.
 
@@ -95,7 +99,20 @@ and every line break inside a paragraph costs one token on the Claude models, wh
   and otherwise as an `expect` declaration, e.g. of `Json.kt`, its `actual` one in `implMain`, the source set shared by every target, the generator stripping the `expect` keyword.
   A class of the API whose implementation is hidden is an interface, e.g. `Node`, `expect class` still being Beta.
 - Never write a placeholder of a constitution, e.g. `{{skills}}` or `{{computers}}`, in a comment of `honest-annie-api`: the source is pasted into the constitution, where the host fills in every placeholder, so the comment would tell the cognizer the skills instead.
-- Two equal alterations of a `Constitution` are not `==`, as `created` is stamped at creation: compare constitutions by `id`, which leaves `created` out.
+- `honest-annie-api` is also compiled for JS, for the web application, so it holds only serializable classes, with no cryptography:
+  WebCrypto hashes only asynchronously, so nothing of the API can hash in a property or a non-suspending function, which is why `Constitution.id` is stored, given by the host, see `constitutionId`.
+  The tests of `commonTest` of the API therefore run on Node.js too, by `allTests`.
+- The server packages the distribution of the web application into its resources, so `:honest-annie-server:runJvm`, and its jar, run the production webpack of `honest-annie-web` first.
+  `kotlin-js-store/yarn.lock` is committed: after changing a dependency of a JS target, the build fails until `./gradlew kotlinUpgradeYarnLock` updates it.
+- The tests of `honest-annie-web` run in a headless Chrome, by Karma, as rendering needs a DOM, so `build` needs a Chrome installed (`CHROME_BIN` naming another one).
+- The parser of markanywhere keeps the raw HTML of Markdown, e.g. an `<iframe>`, an `onerror` attribute, or a `javascript:` link, and `appendSemanticEvents` appends it as it is:
+  the web application renders Markdown only through `markdown`, or `content`, of `Markdown.kt`, which filter the events by `harmless`, most of the Markdown of a cogitation being written by a cognizer, or read from the web.
+- Only the host makes constitutions, by `newConstitution`, or `agency.alterConstitution` of an intent, which asks the host: an executor, or the web application, cannot compute the id.
+  A test outside the harness gives a constitution any id, e.g. `Constitution("kept", …)`.
+  Never trust the id of a constitution a script gave, which `copy` carries along another text: the host identifies it by `constitutionId` of what it tells.
+  Two equal alterations are not `==`, as `created` is stamped at creation: compare them by `id`, which leaves `created` out.
+- A recording made before the constitutions carried their ids, i.e. a `cogitation.json` whose constitution has no `id`, is not read anymore, by the evals nor by the server:
+  only the files of `FileConstitutionStore` are, their id being their name.
 - `./gradlew test` runs only the JVM modules: the tests of the multiplatform ones, e.g. `honest-annie-api` and `honest-annie-protocol`, run by `allTests` (or `jvmTest`).
 
 - The system clock steps back now and then, e.g. adjusted while an intent executes, so two readings of `Clock.System.now()` are not ordered,

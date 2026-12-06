@@ -55,7 +55,7 @@ class CogitationRecorderTest {
         val recordingDir = createTempDirectory("cogitations")
         val recorder = CogitationRecorder(recordingDir, testContents)
         val cogitation = Cogitation(
-            constitution = Constitution("", "test-model"),
+            constitution = newConstitution("", "test-model"),
             enunciations = listOf(
                 Enunciation(
                     actant = Actant(type = Actant.Type.HUMAN, name = "user"),
@@ -76,7 +76,7 @@ class CogitationRecorderTest {
         // when
         recorder.record(cogitation)
         recorder.invoked("sub", intent.id).record(Cogitation(
-            constitution = Constitution("", "test-model"),
+            constitution = newConstitution("", "test-model"),
             enunciations = listOf(Enunciation(
                 actant = Actant.SELF,
                 initiated = Instant.parse("2026-10-23T13:14:59Z"),
@@ -107,7 +107,7 @@ class CogitationRecorderTest {
         val question = text("question")
         val records = text("1: NUM", "text/plain").copy(perceived = false, name = "records")
         val cogitation = Cogitation(
-            constitution = Constitution("Be wise", "test-model"),
+            constitution = newConstitution("Be wise", "test-model"),
             enunciations = listOf(
                 Enunciation(actant = Actant(type = Actant.Type.HUMAN, name = "user"), phenomena = listOf(question)),
                 Enunciation(actant = Actant.SELF, phenomena = listOf(intent))
@@ -121,7 +121,7 @@ class CogitationRecorderTest {
 
         // then
         val root = recordingDir.listDirectoryEntries().single()
-        assert(Json.decodeFromString(Cogitation.serializer(), root.resolve("cogitation.json").readText()) == unfolded)
+        assert(Json.decodeFromString<Cogitation>(root.resolve("cogitation.json").readText()) == unfolded)
         val files = Json.decodeFromString<Map<String, String>>(root.resolve("contents.json").readText())
         assert(files == mapOf(question.ref to "001-1-human-text.md", records.ref to "003-1-self-text.txt"))
         assert(root.resolve(files.getValue(records.ref)).readText() == "1: NUM")
@@ -132,7 +132,7 @@ class CogitationRecorderTest {
         // given
         val recordingDir = createTempDirectory("cogitations")
         val cogitation = Cogitation(
-            constitution = Constitution("", "test-model"),
+            constitution = newConstitution("", "test-model"),
             enunciations = listOf(Enunciation(
                 actant = Actant.SELF,
                 phenomena = listOf(
@@ -160,7 +160,7 @@ class CogitationRecorderTest {
         // given
         val recordingDir = createTempDirectory("cogitations")
         val cogitation = Cogitation(
-            constitution = Constitution("", "test-model"),
+            constitution = newConstitution("", "test-model"),
             enunciations = listOf(Enunciation(
                 actant = Actant.SELF,
                 phenomena = listOf(testContents.skill("python", "# The python skill"), text("sub"))
@@ -184,7 +184,7 @@ class CogitationRecorderTest {
         // given
         val recordingDir = createTempDirectory("cogitations")
         val cogitation = Cogitation(
-            constitution = Constitution("", "test-model"),
+            constitution = newConstitution("", "test-model"),
             enunciations = listOf(
                 Enunciation(
                     actant = Actant.SELF,
@@ -212,7 +212,7 @@ class CogitationRecorderTest {
         val recordingDir = createTempDirectory("cogitations")
         val recorder = CogitationRecorder(recordingDir, testContents)
         val invoking = Cogitation(
-            constitution = Constitution("", "test-model"),
+            constitution = newConstitution("", "test-model"),
             enunciations = listOf(
                 Enunciation(actant = Actant.SELF, phenomena = listOf(text("invoking"), intent)),
                 Enunciation(actant = computer, respondsTo = intent.id, phenomena = listOf(text("invoked")))
@@ -238,7 +238,7 @@ class CogitationRecorderTest {
         // given
         val recordingDir = createTempDirectory("cogitations")
         val cogitation = Cogitation(
-            constitution = Constitution("", "test-model"),
+            constitution = newConstitution("", "test-model"),
             enunciations = listOf(
                 Enunciation(
                     actant = Actant.SELF,
@@ -296,7 +296,7 @@ class CogitationRecorderTest {
         // given
         val recordingDir = createTempDirectory("cogitations")
         val cogitation = Cogitation(
-            constitution = Constitution("", "test-model"),
+            constitution = newConstitution("", "test-model"),
             enunciations = listOf(
                 inferred(mapOf(
                     "output" to 40L,
@@ -339,7 +339,7 @@ class CogitationRecorderTest {
         // given
         val recordingDir = createTempDirectory("cogitations")
         val cogitation = Cogitation(
-            constitution = Constitution("", "test-model"),
+            constitution = newConstitution("", "test-model"),
             enunciations = listOf(
                 inferred(mapOf("input" to 3L, "output" to 1L)).let {
                     it.copy(inference = it.inference!!.copy(model = "deepseek-v4_1-flash", provider = "llm.example.com"))
@@ -362,7 +362,7 @@ class CogitationRecorderTest {
         val recordingDir = createTempDirectory("cogitations")
         val recorder = CogitationRecorder(recordingDir, testContents)
         recorder.record(Cogitation(
-            constitution = Constitution("", "test-model"),
+            constitution = newConstitution("", "test-model"),
             enunciations = listOf(
                 inferred(mapOf("input" to 3L, "cacheWrite1h" to 1000L)).copy(phenomena = listOf(intent)),
                 Enunciation(actant = computer, respondsTo = intent.id, phenomena = listOf(text("invoked")))
@@ -372,7 +372,7 @@ class CogitationRecorderTest {
 
         // when
         invoked.record(Cogitation(
-            constitution = Constitution("", "test-model"),
+            constitution = newConstitution("", "test-model"),
             enunciations = listOf(
                 Enunciation(
                     actant = Actant.SELF,
@@ -409,14 +409,14 @@ class CogitationRecorderTest {
             initiated = Instant.parse("2026-10-23T13:14:39Z"),
             phenomena = listOf(text("question"))
         )
-        recorder.record(Cogitation(constitution = Constitution("", "test-model"), enunciations = listOf(question)))
+        recorder.record(Cogitation(constitution = newConstitution("", "test-model"), enunciations = listOf(question)))
         val discarded = inferred(mapOf("input" to 3L, "output" to 1L))
             .copy(phenomena = listOf(monologue("thinking"), Phenomenon.Intent(script = "<invoke name=\"fetch\">")))
 
         // when
         recorder.record(
             Cogitation(
-                constitution = Constitution("", "test-model"),
+                constitution = newConstitution("", "test-model"),
                 enunciations = listOf(question, inferred(mapOf("input" to 3L, "output" to 2L)))
             ),
             discarded = listOf(discarded)
@@ -447,7 +447,7 @@ class CogitationRecorderTest {
         // given
         val recordingDir = createTempDirectory("cogitations")
         val cogitation = Cogitation(
-            constitution = Constitution("", "test-model"),
+            constitution = newConstitution("", "test-model"),
             enunciations = listOf(
                 inferred(mapOf("input" to 3L, "output" to 1L)),
                 inferred(
@@ -475,7 +475,7 @@ class CogitationRecorderTest {
         // given
         val recordingDir = createTempDirectory("cogitations")
         val cogitation = Cogitation(
-            constitution = Constitution("", "test-model"),
+            constitution = newConstitution("", "test-model"),
             enunciations = listOf(Enunciation(
                 actant = Actant.SELF,
                 initiated = Instant.parse("2026-10-23T13:14:39Z"),
@@ -506,7 +506,7 @@ class CogitationRecorderTest {
         // given
         val recordingDir = createTempDirectory("cogitations")
         val cogitation = Cogitation(
-            constitution = Constitution("", "test-model"),
+            constitution = newConstitution("", "test-model"),
             enunciations = listOf(
                 Enunciation(actant = Actant.SELF, phenomena = listOf(
                     text("judged"),
@@ -534,7 +534,7 @@ class CogitationRecorderTest {
             initiated = Instant.parse("2026-10-23T13:14:39Z"),
             phenomena = listOf(text("question"))
         )
-        val asked = Cogitation(constitution = Constitution("", "test-model"), enunciations = listOf(question))
+        val asked = Cogitation(constitution = newConstitution("", "test-model"), enunciations = listOf(question))
         recorder.record(asked)
 
         // when
